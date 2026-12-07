@@ -1,7 +1,7 @@
 // crypto-inventory: ignore-file
 // Heuristic detection of crypto API usage in JS/TS, Python, Go (and a few other languages).
 import { basename } from 'node:path';
-import { classify, normalizeCurve } from '../tiers.js';
+import { classify, normalizeCurve, CURVE_NOTES } from '../tiers.js';
 
 const CODE_RE = /\.(m?[jt]sx?|cjs|py|go|java|kt|rs|rb|php|cs|swift|c|cc|cpp|h)$/i;
 
@@ -34,7 +34,7 @@ const RULES = [
   [/\b(ML-?DSA-?(?:44|65|87)|ml_dsa_?\d*|MLDSA(?:44|65|87)|SLH-?DSA[\w-]*|slh_dsa\w*|Dilithium[2-5])\b/i, (m) => ({ algorithm: 'pq-signature', curve: m[1], api: m[1] })],
   // Bare curve names in string literals (catch-all, lower confidence)
   [/['"`](secp256k1|prime256v1|secp256r1|secp384r1|secp521r1|P-256|P-384|P-521|BN254|bn256|alt_bn128|BLS12-381|bls12_381)['"`]/, (m) => ({ algorithm: 'ec', curve: m[1], api: 'curve name literal' })],
-  [/\b(bls12_381|bls12381|BLS12-381|bn254|alt_bn128)\b/, (m) => ({ algorithm: 'ec', curve: m[1], api: 'pairing curve' })],
+  [/\b(bls12_381|bls12381|BLS12-381|bn254|BN254|alt_bn128|altbn128|bn128)\b/, (m) => ({ algorithm: 'ec', curve: m[1], api: 'pairing curve' })],
 ];
 
 export const isCode = (file) => CODE_RE.test(basename(file));
@@ -58,7 +58,7 @@ export function detectCode(file, text) {
       seen.add(key);
       out.push({
         file, line: i + 1, kind: 'code', algorithm: r.algorithm, detail: curve || (r.bits ? `${r.bits} bits` : ''),
-        tier: classify({ algorithm: r.algorithm, curve, bits: r.bits }), note: r.api,
+        tier: classify({ algorithm: r.algorithm, curve, bits: r.bits }), note: CURVE_NOTES[curve] ? `${r.api}; ${CURVE_NOTES[curve]}` : r.api,
       });
     }
   });

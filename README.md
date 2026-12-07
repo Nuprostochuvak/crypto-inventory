@@ -39,6 +39,19 @@ All tier logic lives in [`src/tiers.js`](src/tiers.js).
 
 Every finding also has a **path context**: `code`, `test`, `example`, `docs` or `vendor` (third-party code such as `vendor/`, `third_party/`). A key under `testdata/` is not a leak, and an algorithm in `vendor/` is not your choice. `--prod-only` keeps only `code`.
 
+## Chrome's P-256 deadline and live servers
+
+Chrome intends to stop trusting certificate authority keys on ECDSA P-256 from **March 15, 2027**. Any CA key in the chain counts, so an RSA site certificate issued by a P-256 intermediate breaks too.
+
+- In files, a CA certificate with a P-256 key is flagged: an intermediate is `legacy` (CI fails), a self-signed root stays `watch-ecc` with the same warning, since roots in repositories are often private dev CAs.
+- `--host example.com` checks a live server: the chain it sends (leaf, intermediates, root) and whether it accepts hybrid post-quantum key exchange (`X25519MLKEM768`, probed with a ClientHello that offers only that group; needs Node built with OpenSSL 3.5+). `--ca-file` adds trust anchors for private PKI.
+
+```
+node bin/crypto-inventory.js --host example.com --host api.example.com:8443
+```
+
+BN254 / alt_bn128 (the pairing curve behind most SNARK verifiers) is `legacy` since the Ethereum Foundation advisory of 2026-12-06.
+
 ## Install and run
 
 Requires Node.js 18 or newer. Nothing to install:

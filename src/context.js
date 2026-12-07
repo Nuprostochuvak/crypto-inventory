@@ -3,7 +3,7 @@
 // A key in tests/ is not a leak; an algorithm in vendor/ is not the project's choice.
 import { globToRegExp } from './util.js';
 
-export const CONTEXTS = ['code', 'test', 'example', 'docs', 'vendor'];
+export const CONTEXTS = ['code', 'live', 'test', 'example', 'docs', 'vendor'];
 
 const VENDOR = /(^|\/)(vendor|third_party|third-party|thirdparty|external|extern|node_modules|bower_components|site-packages|\.venv|venv)\//i;
 const TEST_DIR = /(^|\/)(tests?|__tests__|testdata|test_data|testing|testutil|testutils|fixtures?|__fixtures__|spec|specs|__mocks__|mocks?|vectors|test[_-]?vectors|e2e|integration[_-]?tests?|suites?|benchmarks?|bench|conformance|interop|fuzz|corpus)\//i;
@@ -22,4 +22,4 @@ export function pathContext(file, extraTest = []) {
 }
 
 export const compileGlobs = (globs = []) => globs.map(globToRegExp);
-export const isProd = (ctx) => ctx === 'code';
+export const isProd = (ctx) => ctx === 'code' || ctx === 'live';

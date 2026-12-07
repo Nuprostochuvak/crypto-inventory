@@ -66,3 +66,11 @@ test('code: createECDH secp256k1, WebCrypto, pairing curves, ML-KEM', () => {
 test('code: non-code files are skipped', () => {
   assert.deepEqual(detectCode('notes.md', "createECDH('secp256k1')"), []);
 });
+
+test('BN254 / alt_bn128 is legacy with the Ethereum Foundation advisory', async () => {
+  const { detectCode } = await import('../src/detectors/code.js');
+  for (const src of ['const curve = bn254.G1;', 'from py_ecc import alt_bn128', 'use ark_bn254 as bn254;']) {
+    const [f] = detectCode('x.ts', src);
+    assert.ok(f, src); assert.equal(f.tier, 'legacy', src); assert.match(f.note, /Ethereum Foundation/);
+  }
+});

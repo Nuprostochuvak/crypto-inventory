@@ -5,10 +5,14 @@ import { writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { scan, exitCodeFor, summarize, DEFAULT_MAX_SIZE } from '../src/scan.js';
 import { toSarif, toCbom, makeBaseline, applyBaseline } from '../src/formats.js';
 import { toTable, toJSON, toMarkdown } from '../src/report.js';
+import { checkHost } from '../src/host.js';
+import { CONTEXTS } from '../src/context.js';
+import { severity } from '../src/tiers.js';
 
 const HELP = `crypto-inventory - find where cryptographic algorithms and keys live
 
 Usage: crypto-inventory <path> [options]
+       crypto-inventory --host example.com [--host api.example.com:8443] [options]
 
 Options:
   --json            print machine-readable JSON to stdout
@@ -17,6 +21,9 @@ Options:
   --cbom <file>     also write a CycloneDX 1.6 CBOM (cryptographic bill of materials)
   --baseline <file> only findings NOT in this baseline count for the exit code (and are marked "new")
   --write-baseline <file>  save the current findings as a baseline
+  --host <host[:port]>  check a live TLS server (repeatable): certificate chain (Chrome distrusts
+                    P-256 CA keys from 2027-03-15) and hybrid post-quantum key exchange
+  --ca-file <pem>   extra trust anchors for --host (private PKI)
   --prod-only       drop findings in test, example, docs and vendor paths
   --test-path <glob>  treat matching paths as tests (repeatable)
   --ignore <glob>   skip matching paths (repeatable; node_modules, .git, dist are always skipped)
@@ -29,7 +36,7 @@ Exit codes: 0 ok, 2 secret-exposure or legacy findings present (new ones only, w
 `;
 
 function parseArgs(argv) {
-  const o = { ignore: [], testPaths: [], json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
+  const o = { ignore: [], testPaths: [], hosts: [], caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
@@ -43,6 +50,8 @@ function parseArgs(argv) {
     else if (a === '--baseline') o.baseline = val();
     else if (a === '--write-baseline') o.writeBaseline = val();
     else if (a === '--prod-only') o.prodOnly = true;
+    else if (a === '--host') o.hosts.push(val());
+    else if (a === '--ca-file') o.caFile = val();
     else if (a === '--test-path') o.testPaths.push(val());
     else if (a === '--max-size') o.maxSize = Number(val());
     else if (a === '--no-color') o.color = false;
@@ -53,7 +62,7 @@ function parseArgs(argv) {
   return o;
 }
 
-function main() {
+async function main() {
   let o;
   try { o = parseArgs(process.argv.slice(2)); } catch (e) { process.stderr.write(`error: ${e.message}\n\n${HELP}`); return 1; }
   if (o.help) { process.stdout.write(HELP); return 0; }
@@ -62,9 +71,18 @@ function main() {
     process.stdout.write(pkg.version + '\n');
     return 0;
   }
-  if (!o.path) { process.stderr.write(HELP); return 1; }
-  if (!existsSync(o.path)) { process.stderr.write(`error: ${o.path} does not exist\n`); return 1; }
-  const result = scan(o.path, { ignore: o.ignore, maxSize: o.maxSize, testPaths: o.testPaths, prodOnly: o.prodOnly });
+  if (!o.path && !o.hosts.length) { process.stderr.write(HELP); return 1; }
+  if (o.path && !existsSync(o.path)) { process.stderr.write(`error: ${o.path} does not exist\n`); return 1; }
+  const result = o.path
+    ? scan(o.path, { ignore: o.ignore, maxSize: o.maxSize, testPaths: o.testPaths, prodOnly: o.prodOnly })
+    : { root: o.hosts.join(', '), files: 0, skipped: [], errors: [], findings: [] };
+  if (o.hosts.length) {
+    const ca = o.caFile ? readFileSync(o.caFile, 'utf8') : undefined;
+    for (const h of o.hosts) result.findings.push(...await checkHost(h, { ca }));
+    result.findings.sort((a, b) => severity(a.tier) - severity(b.tier) || a.file.localeCompare(b.file) || a.line - b.line);
+    result.summary = summarize(result.findings);
+    result.byContext = Object.fromEntries(CONTEXTS.map((c) => [c, result.findings.filter((f) => f.context === c).length]));
+  }
   let gate = result.summary;
   if (o.baseline) {
     if (!existsSync(o.baseline)) { process.stderr.write(`error: baseline ${o.baseline} does not exist\n`); return 1; }
@@ -81,4 +99,4 @@ function main() {
   return exitCodeFor(gate);
 }
 
-process.exitCode = main();
+process.exitCode = await main();

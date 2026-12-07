@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { TIERS, TIER_NOTES, worst, pqKind, normalizeCurve } from './tiers.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const HOME = 'https://github.com/Nuprostochuvak/crypto-inventory';
 
 // ---- baseline ---------------------------------------------------------------
@@ -73,7 +73,7 @@ export function algorithmsOf(f) {
   const bits = +(d.match(/^(\d+) bits/) || [])[1] || undefined;
   if (f.kind === 'jwt-alg') return [{ name: f.algorithm, primitive: /^HS/.test(f.algorithm) ? 'mac' : 'signature', curve: /^P-|secp|Ed/.test(d) ? d : undefined }];
   if (a === 'ecdh-groups' || a === 'kexalgorithms') {
-    return d.split(/,\s*/).filter((g) => g && !/^(server default|caddy default|set from variable)$|^Go /i.test(g))
+    return d.split(/,\s*/).filter((g) => g && !/^(server default|caddy default|set from variable)$|^Go |^TLSv|^SSLv/i.test(g))
       .map((g) => ({ name: normalizeCurve(g), primitive: pqKind(g) ? 'kem' : 'key-agree' }));
   }
   if (a === 'hostkeyalgorithms' || a === 'pubkeyacceptedalgorithms') return d.split(',').filter(Boolean).map((g) => ({ name: g, primitive: 'signature' }));
@@ -115,7 +115,7 @@ export function toCbom(result) {
       }), f, f.tier);
       return ref;
     });
-    if (f.kind === 'certificate') {
+    if (f.kind === 'certificate' || f.kind === 'tls-chain') {
       const cn = (f.note.match(/CN=([^;]+)/) || [])[1] || f.file;
       const fp = (f.note.match(/sha256 ([0-9A-F:]+)/) || [])[1] || `${f.file}:${f.line}`;
       const exp = (f.note.match(/expires (\d{4}-\d{2}-\d{2})/) || [])[1];
@@ -138,7 +138,7 @@ export function toCbom(result) {
           ...(algs[0] && algs[0].size ? { size: algs[0].size } : {}), ...(priv && exposed.has(f.file) ? { state: 'compromised' } : {}),
         } },
       }), f, f.tier);
-    } else if (f.kind === 'tls-config' || f.kind === 'tls-default' || f.kind === 'ssh-config') {
+    } else if (['tls-config', 'tls-default', 'tls-handshake', 'ssh-config'].includes(f.kind)) {
       const proto = f.kind === 'ssh-config' ? 'ssh' : 'tls';
       const ref = `crypto/protocol/${proto}`;
       add(ref, () => ({ type: 'cryptographic-asset', 'bom-ref': ref, name: proto.toUpperCase(), cryptoProperties: { assetType: 'protocol', protocolProperties: { type: proto } } }), f, f.tier);

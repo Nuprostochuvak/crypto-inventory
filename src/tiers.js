@@ -39,7 +39,7 @@ const CURVE_ALIASES = {
   secp256r1mlkem768: 'SecP256r1MLKEM768', 'tls.secp256r1mlkem768': 'SecP256r1MLKEM768',
   secp384r1mlkem1024: 'SecP384r1MLKEM1024', 'tls.secp384r1mlkem1024': 'SecP384r1MLKEM1024',
   x25519: 'X25519', curve25519: 'X25519', ed25519: 'Ed25519', x448: 'X448', ed448: 'Ed448', eddsa: 'EdDSA',
-  bn254: 'BN254', bn256: 'BN254', alt_bn128: 'BN254', 'bls12-381': 'BLS12-381', bls12_381: 'BLS12-381', bls12381: 'BLS12-381',
+  bn254: 'BN254', bn256: 'BN254', alt_bn128: 'BN254', bn128: 'BN254', 'alt-bn128': 'BN254', 'bls12-381': 'BLS12-381', bls12_381: 'BLS12-381', bls12381: 'BLS12-381',
   brainpoolp256r1: 'brainpoolP256r1', brainpoolp384r1: 'brainpoolP384r1', brainpoolp512r1: 'brainpoolP512r1',
 };
 
@@ -62,11 +62,18 @@ export function pqKind(name) {
 export const pqTier = (name) => (pqKind(name) === 'hybrid-kex' ? 'pq-hybrid' : 'pq-other');
 
 /** Tier for an elliptic curve (any alias). */
+/** Extra context for curves with a dated, public deprecation. */
+export const CURVE_NOTES = {
+  BN254: 'Ethereum Foundation advisory (2026-12-06): treat BN254 as insecure, also against classical attackers; migrate SNARK verifiers to a stronger curve (e.g. BLS12-381)',
+};
+export const CHROME_P256_CA_DISTRUST = '2027-03-15';
+
 export function curveTier(curve) {
   const c = normalizeCurve(curve);
   if (isPQ(c)) return pqTier(c);
   if (c === 'P-384' || c === 'P-521') return 'ok-for-now';
   if (c === 'P-192' || /^sect\d|^secp1[0-6]\d/.test(c)) return 'legacy'; // short or binary curves
+  if (c === 'BN254') return 'legacy'; // Ethereum Foundation advisory, 2026-12-06: treat as insecure against classical attackers
   return 'watch-ecc';
 }
 

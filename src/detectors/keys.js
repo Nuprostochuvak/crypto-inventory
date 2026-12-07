@@ -2,7 +2,7 @@
 // Detects X.509 certificates (PEM/DER/bundles), PEM keys, OpenSSH private keys and SSH public keys.
 // Never emits key material: only algorithm, size/curve, fingerprints of PUBLIC data, and paths.
 import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto';
-import { classify, worst, normalizeCurve } from '../tiers.js';
+import { classify, worst, normalizeCurve, CHROME_P256_CA_DISTRUST } from '../tiers.js';
 import { lineAt, keyFingerprint, sshFingerprint, certSignatureAlgorithm, SshReader, parseSshPublicBlob } from '../util.js';
 
 const PEM_RE = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g;
@@ -46,18 +46,25 @@ export function describeKey(key) {
   return { algorithm, curve: normalizeCurve(d.namedCurve) || (/^(ed|x)\d+/.test(algorithm) ? algorithm.replace(/^ed/, 'Ed').replace(/^x/, 'X') : undefined), bits: d.modulusLength };
 }
 
-function certFinding(file, line, cert) {
+export function certFinding(file, line, cert) {
   const k = describeKey(cert.publicKey);
   const sig = certSignatureAlgorithm(cert.raw);
   // validToDate is Node 22.10+; validTo (a string) works on every supported version.
   const validTo = cert.validTo ? new Date(cert.validTo) : null;
   const expired = validTo && !isNaN(validTo) ? validTo < new Date() : false;
   const cn = (cert.subject.match(/CN=([^\n]+)/) || [])[1] || cert.subject.split('\n')[0];
+  // Chrome stops trusting CA keys on ECDSA P-256 from 2027-03-15; any CA in the chain counts.
+  const selfSigned = cert.subject === cert.issuer;
+  const p256Ca = cert.ca && k.curve === 'P-256';
+  // An intermediate is what browsers meet in the chain: legacy. A self-signed root is often a private
+  // dev CA (mkcert, test PKI), so it stays watch-ecc with the same warning.
+  const p256Intermediate = p256Ca && !selfSigned;
   return {
     file, line, kind: 'certificate', algorithm: k.algorithm,
     detail: k.curve || (k.bits ? `${k.bits} bits` : ''),
-    tier: classify({ ...k, sigHash: sig }),
-    note: `CN=${cn}; sig=${sig}; expires ${validTo && !isNaN(validTo) ? validTo.toISOString().slice(0, 10) : 'unknown'}${expired ? ' (EXPIRED)' : ''}; sha256 ${cert.fingerprint256.slice(0, 23)}...`,
+    tier: p256Intermediate ? 'legacy' : classify({ ...k, sigHash: sig }),
+    ...(cert.ca ? { ca: true } : {}),
+    note: `${p256Intermediate ? `intermediate CA key on P-256: Chrome stops trusting it on ${CHROME_P256_CA_DISTRUST}, so every chain through it breaks; ` : p256Ca ? `root CA key on P-256: if publicly trusted, Chrome stops trusting it on ${CHROME_P256_CA_DISTRUST}; ` : cert.ca ? 'CA; ' : ''}CN=${cn}; sig=${sig}; expires ${validTo && !isNaN(validTo) ? validTo.toISOString().slice(0, 10) : 'unknown'}${expired ? ' (EXPIRED)' : ''}; sha256 ${cert.fingerprint256.slice(0, 23)}...`,
   };
 }
 

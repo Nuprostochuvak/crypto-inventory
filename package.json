@@ -1,6 +1,6 @@
 {
   "name": "crypto-inventory",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Find where cryptographic algorithms and keys live in a project or server (ECC / post-quantum exposure inventory).",
   "type": "module",
   "bin": {

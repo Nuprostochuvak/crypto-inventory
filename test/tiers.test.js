@@ -10,10 +10,11 @@ test('curve aliases normalize', () => {
 });
 
 test('watch-ecc curves', () => {
-  for (const c of ['P-256', 'prime256v1', 'secp256k1', 'X25519', 'Ed25519', 'EdDSA', 'BN254', 'BLS12-381', 'brainpoolP256r1']) {
+  for (const c of ['P-256', 'prime256v1', 'secp256k1', 'X25519', 'Ed25519', 'EdDSA', 'BLS12-381', 'brainpoolP256r1']) {
     assert.equal(curveTier(c), 'watch-ecc', c);
   }
   assert.equal(classify({ algorithm: 'ed25519' }), 'watch-ecc');
+  assert.equal(curveTier('BN254'), 'legacy'); assert.equal(curveTier('alt_bn128'), 'legacy');
   assert.equal(classify({ algorithm: 'x25519' }), 'watch-ecc');
 });
 
