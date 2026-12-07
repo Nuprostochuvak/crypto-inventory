@@ -8,8 +8,12 @@ test('go.mod: Go 1.24+ default is hybrid PQ', () => {
   const [f] = detectGoMod('go.mod', 'module x\n\ngo 1.24.2\n');
   assert.equal(f.tier, 'pq-hybrid'); assert.equal(f.kind, 'tls-default'); assert.equal(f.line, 3);
 });
-test('go.mod: toolchain newer than go directive wins', () => {
-  assert.equal(detectGoMod('go.mod', 'go 1.22\ntoolchain go1.25.1\n')[0].tier, 'pq-hybrid');
+test('go.mod: GODEBUG defaults follow the go line, not the toolchain line', () => {
+  assert.equal(detectGoMod('go.mod', 'go 1.22\ntoolchain go1.25.1\n')[0].tier, 'watch-ecc');
+});
+test('go.mod: godebug default=go1.22 overrides a newer go line', () => {
+  assert.equal(detectGoMod('go.mod', 'go 1.25\n\ngodebug (\n\tdefault=go1.22\n)\n')[0].tier, 'watch-ecc');
+  assert.equal(detectGoMod('go.mod', 'go 1.25\ngodebug default=go1.22\n')[0].tier, 'watch-ecc');
 });
 test('go.mod: Go 1.21 has no hybrid default; 1.23 is draft Kyber', () => {
   assert.equal(detectGoMod('go.mod', 'go 1.21\n')[0].tier, 'watch-ecc');

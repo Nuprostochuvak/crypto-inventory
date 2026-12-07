@@ -5,33 +5,41 @@
 // Go 1.23 offered the draft X25519Kyber768Draft00 by default. GODEBUG tlsmlkem=0 (1.24+) or
 // tlskyber=0 (1.23) turns the hybrid off. Setting CurvePreferences without a hybrid ID also
 // turns it off for that config.
+// GODEBUG defaults follow the `go` line of the main module's go.mod (or `godebug default=goX`),
+// not the toolchain that builds it (https://go.dev/doc/godebug), so the `toolchain` line is ignored.
 import { basename } from 'node:path';
 import { curvesFinding } from './tls.js';
 
 const GO_DIRECTIVE = /^go\s+(\d+)\.(\d+)/;
-const TOOLCHAIN = /^toolchain\s+go(\d+)\.(\d+)/;
+const GODEBUG_DEFAULT = /\bdefault\s*=\s*go(\d+)\.(\d+)/;
 const PQ_OFF = /\b(tlsmlkem|tlskyber)\s*=\s*0\b/;
+const INSIDE_GODEBUG = /^godebug\b/;
 
 /** One finding per go.mod: the crypto/tls default implied by the Go version. */
 export function detectGoMod(file, text) {
   if (basename(file) !== 'go.mod') return [];
   const lines = text.split('\n');
-  let ver = null, line = 0, off = null;
+  let ver = null, line = 0, off = null, dflt = null, inGodebug = false;
   lines.forEach((l, i) => {
-    const t = l.trim();
-    const g = t.match(GO_DIRECTIVE) || t.match(TOOLCHAIN);
-    if (g) {
-      const v = [+g[1], +g[2]];
-      if (!ver || v[1] > ver[1]) { ver = v; line = i + 1; }
+    const t = l.replace(/\/\/.*$/, '').trim();
+    const opens = INSIDE_GODEBUG.test(t);
+    if (opens) inGodebug = t.includes('(') && !t.includes(')');
+    const g = t.match(GO_DIRECTIVE);
+    if (g) { ver = [+g[1], +g[2]]; line = i + 1; }
+    if (opens || inGodebug) {
+      const d = t.match(GODEBUG_DEFAULT);
+      if (d) dflt = { v: [+d[1], +d[2]], line: i + 1 };
+      const o = t.match(PQ_OFF);
+      if (o) off = { line: i + 1, flag: o[1] };
     }
-    const o = t.match(PQ_OFF);
-    if (o) off = { line: i + 1, flag: o[1] };
+    if (inGodebug && t === ')') inGodebug = false;
   });
+  if (dflt) { ver = dflt.v; line = dflt.line; }
   if (!ver) return [];
   const v = `${ver[0]}.${ver[1]}`;
   const base = { file, line, kind: 'tls-default', algorithm: 'ecdh-groups' };
   if (off) return [{ ...base, line: off.line, detail: `Go ${v}, ${off.flag}=0`, tier: 'watch-ecc', note: `godebug ${off.flag}=0 turns off the hybrid PQ default in crypto/tls` }];
-  if (ver[0] > 1 || ver[1] >= 24) return [{ ...base, detail: `Go ${v} default: X25519MLKEM768, X25519, P-256...`, tier: 'pq-hybrid', note: 'crypto/tls offers X25519MLKEM768 by default when tls.Config.CurvePreferences is unset (go directive is the minimum; the toolchain may be newer)' }];
+  if (ver[0] > 1 || ver[1] >= 24) return [{ ...base, detail: `Go ${v} default: X25519MLKEM768, X25519, P-256...`, tier: 'pq-hybrid', note: 'crypto/tls offers X25519MLKEM768 by default when tls.Config.CurvePreferences is unset (GODEBUG defaults follow the go line of the main module)' }];
   if (ver[1] === 23) return [{ ...base, detail: `Go ${v} default: X25519Kyber768Draft00, X25519...`, tier: 'pq-hybrid', note: 'draft Kyber hybrid by default; it is deprecated, upgrade to Go 1.24+ for standard X25519MLKEM768' }];
   return [{ ...base, detail: `Go ${v} default: X25519, P-256...`, tier: 'watch-ecc', note: 'no hybrid PQ default before Go 1.23; Go 1.24+ enables X25519MLKEM768 by default' }];
 }
