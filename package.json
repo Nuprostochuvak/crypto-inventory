@@ -31,5 +31,7 @@
     "security"
   ],
   "author": "Valerij Tykhonov",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": "github:Nuprostochuvak/crypto-inventory",
+  "homepage": "https://github.com/Nuprostochuvak/crypto-inventory"
 }

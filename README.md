@@ -93,7 +93,7 @@ jobs:
         with:
           node-version: 20
       - name: Fetch crypto-inventory
-        run: git clone --depth 1 https://github.com/<owner>/crypto-inventory /tmp/crypto-inventory
+        run: git clone --depth 1 https://github.com/Nuprostochuvak/crypto-inventory /tmp/crypto-inventory
       - name: Scan
         run: node /tmp/crypto-inventory/bin/crypto-inventory.js . --md crypto-report.md --ignore 'test/fixtures/**'
       - uses: actions/upload-artifact@v4
