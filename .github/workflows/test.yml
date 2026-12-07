@@ -26,5 +26,5 @@ jobs:
       - name: Check action outputs
         run: |
           test "${{ steps.scan.outputs.exit-code }}" = "2"
-          node -e "const s=require('./crypto-inventory.sarif');if(s.version!=='2.1.0'||!s.runs[0].results.length)process.exit(1)"
+          node -e "const s=JSON.parse(require('fs').readFileSync('crypto-inventory.sarif','utf8'));if(s.version!=='2.1.0'||!s.runs[0].results.length)process.exit(1)"
           node -e "const c=require('./crypto-inventory.cbom.json');if(c.specVersion!=='1.6'||!c.components.length)process.exit(1)"
