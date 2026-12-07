@@ -32,6 +32,13 @@ test('nginx without ssl_ecdh_curve reports library defaults', () => {
   assert.equal(fs[0].tier, 'watch-ecc');
 });
 
+test('source and docs under an nginx/caddy directory are not treated as server configs', () => {
+  const src = 'package x\nimport "crypto/tls"\nvar c tls.Config\n';
+  assert.equal(detectTls('modules/caddytls/connpolicy.go', src).length, 0);
+  assert.equal(detectTls('docs/migrate/nginx-to-traefik.md', 'ssl_certificate /x.crt; tls\n').length, 0);
+  assert.equal(detectTls('nginx/sites-available/default', 'server {\n ssl_certificate /x.crt;\n}\n')[0].detail, 'server default');
+});
+
 test('Caddy and HAProxy', () => {
   const caddy = detectTls('config/Caddyfile', read('config/Caddyfile'));
   assert.equal(find(caddy, 'ecdh-groups').detail, 'X25519, P-256');

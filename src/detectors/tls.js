@@ -6,6 +6,8 @@ import { curveTier, isPQ, normalizeCurve, tlsProtocolTier, worst } from '../tier
 const NGINX_LIKE = /\.(conf|cfg|cnf|vhost)$|^(nginx|httpd|apache2?|haproxy|caddyfile)/i;
 const CADDY_HAPROXY = /caddyfile|haproxy/i;
 const NODE_CODE = /\.(m?[jt]sx?|cjs)$/i;
+// Source code and docs are never server configs, even under a directory named nginx/caddy/...
+const SOURCE_OR_DOC = /\.(go|py|m?[jt]sx?|cjs|rb|java|kt|rs|c|cc|cpp|h|php|cs|swift|md|mdx|rst|html?|txt|json|ya?ml|toml|svg)$/i;
 
 // [regex, kind] - group 1 is the value list.
 const CURVE_RULES = [
@@ -37,7 +39,7 @@ function curvesFinding(file, line, value, source) {
 
 export function detectTls(file, text) {
   const name = basename(file);
-  const isConf = NGINX_LIKE.test(name) || /nginx|apache|httpd|haproxy|caddy/i.test(file);
+  const isConf = !SOURCE_OR_DOC.test(name) && (NGINX_LIKE.test(name) || /nginx|apache|httpd|haproxy|caddy/i.test(file));
   const isNode = NODE_CODE.test(name);
   if (!isConf && !isNode) return [];
   const out = [];
