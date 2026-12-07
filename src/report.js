@@ -6,15 +6,18 @@ const loc = (f) => (f.line ? `${f.file}:${f.line}` : f.file);
 const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
 export function toTable(result, { color = false } = {}) {
-  const C = { 'secret-exposure': 31, legacy: 31, 'watch-ecc': 33, 'ok-for-now': 32, 'pq-hybrid': 36, info: 90 };
+  const C = { 'secret-exposure': 31, legacy: 31, 'watch-ecc': 33, 'ok-for-now': 32, 'pq-hybrid': 36, 'pq-other': 36, info: 90 };
   const paint = (t, s) => (color ? `\x1b[${C[t]}m${s}\x1b[0m` : s);
-  const rows = result.findings.map((f) => [f.tier, f.kind, f.algorithm, clip(f.detail, 28), clip(loc(f), 48), clip(f.note, 70)]);
-  const head = ['TIER', 'KIND', 'ALGORITHM', 'DETAIL', 'LOCATION', 'NOTE'];
+  const rows = result.findings.map((f) => [f.tier + (f.new ? '*' : ''), f.kind, f.algorithm, clip(f.detail, 28), clip(loc(f), 48), f.context || '', clip(f.note, 60)]);
+  const head = ['TIER', 'KIND', 'ALGORITHM', 'DETAIL', 'LOCATION', 'CTX', 'NOTE'];
   const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const fmt = (r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd();
   const lines = [fmt(head), w.map((n) => '-'.repeat(n)).join('  ')];
   for (const r of rows) lines.push(paint(r[0], fmt(r)));
   lines.push('', `Scanned ${result.files} files, ${result.findings.length} findings: ` + TIERS.map((t) => `${t}=${result.summary[t]}`).join(' '));
+  if (result.byContext) lines.push('By path: ' + Object.entries(result.byContext).map(([k, v]) => `${k}=${v}`).join(' '));
+  if (result.newSummary) lines.push('New vs baseline (marked *): ' + TIERS.map((t) => `${t}=${result.newSummary[t]}`).join(' '));
+  if (result.errors && result.errors.length) lines.push(`Detector errors: ${result.errors.length} (see --json).`);
   if (result.skipped.length) lines.push(`Skipped ${result.skipped.length} files (too large, unreadable or symlink outside root).`);
   return lines.join('\n') + '\n';
 }
@@ -32,8 +35,8 @@ export function toMarkdown(result, { title = 'Crypto inventory report' } = {}) {
     `Scanned \`${result.root}\`: ${result.files} files, ${result.findings.length} findings. Generated ${new Date().toISOString().slice(0, 10)} by crypto-inventory.`, '',
     '## Summary', '', '| Tier | Count | Meaning |', '|---|---:|---|',
     ...TIERS.map((t) => `| ${t} | ${s[t]} | ${TIER_NOTES[t]} |`), '',
-    '## Findings', '', '| Tier | Kind | Algorithm | Detail | Location | Note |', '|---|---|---|---|---|---|',
-    ...result.findings.map((f) => `| ${f.tier} | ${f.kind} | ${mdCell(f.algorithm)} | ${mdCell(f.detail)} | \`${mdCell(loc(f))}\` | ${mdCell(f.note)} |`), '',
+    '## Findings', '', '| Tier | Kind | Algorithm | Detail | Location | Path | Note |', '|---|---|---|---|---|---|---|',
+    ...result.findings.map((f) => `| ${f.tier}${f.new ? ' (new)' : ''} | ${f.kind} | ${mdCell(f.algorithm)} | ${mdCell(f.detail)} | \`${mdCell(loc(f))}\` | ${f.context || ''} | ${mdCell(f.note)} |`), '',
   ];
   if (result.skipped.length) {
     out.push('## Skipped', '', ...result.skipped.map((x) => `- \`${x.file}\`: ${x.reason}`), '');

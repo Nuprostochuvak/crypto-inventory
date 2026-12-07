@@ -59,7 +59,7 @@ test('code: createECDH secp256k1, WebCrypto, pairing curves, ML-KEM', () => {
   ].join('\n');
   const fs = detectCode('x.ts', src);
   assert.deepEqual(fs.map((f) => [f.line, f.detail || f.algorithm, f.tier]), [
-    [1, 'secp256k1', 'watch-ecc'], [2, 'Ed25519', 'watch-ecc'], [3, 'BLS12-381', 'watch-ecc'], [4, 'ml-kem', 'pq-hybrid'], [5, 'X25519', 'watch-ecc'],
+    [1, 'secp256k1', 'watch-ecc'], [2, 'Ed25519', 'watch-ecc'], [3, 'BLS12-381', 'watch-ecc'], [4, 'mlkem.GenerateKey768', 'pq-other'], [5, 'X25519', 'watch-ecc'],
   ]);
 });
 

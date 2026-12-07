@@ -1,7 +1,7 @@
 // crypto-inventory: ignore-file
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, curveTier, rsaTier, jwtTier, tlsProtocolTier, normalizeCurve, worst, isPQ } from '../src/tiers.js';
+import { classify, curveTier, rsaTier, jwtTier, tlsProtocolTier, normalizeCurve, worst, isPQ, pqKind } from '../src/tiers.js';
 
 test('curve aliases normalize', () => {
   for (const a of ['prime256v1', 'secp256r1', 'P-256', 'nistp256']) assert.equal(normalizeCurve(a), 'P-256');
@@ -35,7 +35,11 @@ test('legacy: small RSA, DSA, SHA-1 signatures, old TLS', () => {
 
 test('pq-hybrid detection', () => {
   for (const n of ['X25519MLKEM768', 'x25519_mlkem768', 'mlkem768x25519-sha256', 'sntrup761x25519-sha512', 'ML-KEM-768']) assert.ok(isPQ(n), n);
-  assert.equal(classify({ algorithm: 'ml-kem' }), 'pq-hybrid');
+  assert.equal(classify({ algorithm: 'ml-kem' }), 'pq-other');
+  assert.equal(classify({ algorithm: 'hybrid-kex', curve: 'X25519MLKEM768' }), 'pq-hybrid');
+  assert.equal(pqKind('mlkem768x25519-sha256'), 'hybrid-kex');
+  assert.equal(pqKind('ML-DSA-65'), 'signature');
+  assert.equal(pqKind('ML-KEM-768'), 'kem');
   assert.equal(curveTier('X25519MLKEM768'), 'pq-hybrid');
 });
 

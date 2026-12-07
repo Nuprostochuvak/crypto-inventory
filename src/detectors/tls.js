@@ -1,7 +1,7 @@
 // crypto-inventory: ignore-file
 // TLS server configs: nginx, Apache, Caddy, HAProxy, OpenSSL conf, Node.js tls options.
 import { basename } from 'node:path';
-import { curveTier, isPQ, normalizeCurve, tlsProtocolTier, worst } from '../tiers.js';
+import { curveTier, isPQ, pqKind, normalizeCurve, tlsProtocolTier, worst } from '../tiers.js';
 
 const NGINX_LIKE = /\.(conf|cfg|cnf|vhost)$|^(nginx|httpd|apache2?|haproxy|caddyfile)/i;
 const CADDY_HAPROXY = /caddyfile|haproxy/i;
@@ -27,9 +27,9 @@ const NODE_PROTO = /(?:minVersion|secureProtocol)\s*:\s*['"`]([^'"`]+)['"`]/;
 const CIPHER_RULES = [/^\s*ssl_ciphers\s+([^;#]+)/, /^\s*SSLCipherSuite\s+([^#\n]+)/i, /^\s*(?:ssl-default-(?:bind|server)-)?ciphers\s+([^#\n]+)/];
 const WEAK_CIPHER = /(^|[:,\s])(?!!)[^:,\s]*(RC4|3DES|DES-CBC|EXPORT|NULL|MD5|aNULL)/i;
 
-function curvesFinding(file, line, value, source) {
-  const curves = value.replace(/['"]/g, '').split(/[:,\s]+/).filter(Boolean);
-  const pq = curves.filter(isPQ);
+export function curvesFinding(file, line, value, source) {
+  const curves = value.replace(/['"\[\]?*]/g, '').split(/[:,\/\s]+/).filter(Boolean).map((c) => normalizeCurve(c));
+  const pq = curves.filter((c) => pqKind(c) === 'hybrid-kex');
   const tier = pq.length ? 'pq-hybrid' : worst(curves.map(curveTier));
   return {
     file, line, kind: 'tls-config', algorithm: 'ecdh-groups', detail: curves.map(normalizeCurve).join(', '), tier,
@@ -80,7 +80,9 @@ export function detectTls(file, text) {
     }
   });
   if (isConf && hasTls && !hasCurves) {
-    out.push({ file, line: 0, kind: 'tls-config', algorithm: 'ecdh-groups', detail: 'server default', tier: 'watch-ecc', note: 'no curve/group list set: library defaults (usually X25519, P-256) apply; no explicit hybrid PQ group' });
+    out.push(/caddy/i.test(file)
+      ? { file, line: 0, kind: 'tls-default', algorithm: 'ecdh-groups', detail: 'Caddy default', tier: 'pq-hybrid', note: 'no curve list set: Caddy 2.10+ (Go 1.24+) offers X25519MLKEM768 by default' }
+      : { file, line: 0, kind: 'tls-default', algorithm: 'ecdh-groups', detail: 'server default', tier: 'watch-ecc', note: 'no curve/group list set: the linked TLS library decides; OpenSSL 3.5+ defaults include X25519MLKEM768, older OpenSSL offers X25519/P-256 only. Check the OpenSSL version in production' });
   }
   return out;
 }
@@ -123,6 +125,25 @@ export function detectYamlTls(file, text) {
       if (value) out.push(curvesFinding(file, i + 1, value, src));
       break;
     }
+  });
+  return out;
+}
+
+// --- TOML TLS settings (Traefik `[tls.options.x] curvePreferences = [...]`) --------
+const TOML_KEY = /^\s*(curvePreferences|curve_preferences|ecdhCurves|ecdh_curves|groups)\s*=\s*(.*)$/;
+
+export function detectTomlTls(file, text) {
+  if (!/\.toml$/i.test(basename(file))) return [];
+  const out = [];
+  const lines = text.split('\n');
+  lines.forEach((raw, i) => {
+    const m = raw.replace(/\s+#.*$/, '').match(TOML_KEY);
+    if (!m) return;
+    let v = m[2];
+    if (v.startsWith('[') && !v.includes(']')) {
+      for (let j = i + 1; j < Math.min(lines.length, i + 20); j++) { v += ' ' + lines[j].replace(/\s+#.*$/, ''); if (lines[j].includes(']')) break; }
+    }
+    if (v.trim()) out.push(curvesFinding(file, i + 1, v, 'toml'));
   });
   return out;
 }

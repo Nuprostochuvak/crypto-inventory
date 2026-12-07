@@ -1,0 +1,64 @@
+name: crypto-inventory
+description: Find where cryptographic algorithms and keys live (ECC / post-quantum exposure). SARIF for code scanning, CycloneDX CBOM.
+author: Valerij Tykhonov
+branding:
+  icon: lock
+  color: purple
+inputs:
+  path:
+    description: Directory to scan
+    default: .
+  args:
+    description: Extra CLI options, e.g. "--prod-only --test-path **/certs/**"
+    default: ''
+  sarif:
+    description: SARIF output file ('' to skip)
+    default: crypto-inventory.sarif
+  upload-sarif:
+    description: Upload SARIF to GitHub code scanning (needs security-events write permission)
+    default: 'true'
+  cbom:
+    description: CycloneDX CBOM output file ('' to skip)
+    default: crypto-inventory.cbom.json
+  baseline:
+    description: Baseline JSON; only findings not in it fail the build ('' for none)
+    default: ''
+  fail:
+    description: Fail the job on secret-exposure or legacy findings
+    default: 'true'
+outputs:
+  exit-code:
+    description: 0 ok, 2 secret-exposure or legacy findings
+    value: ${{ steps.scan.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        CI_PATH: ${{ inputs.path }}
+        CI_ARGS: ${{ inputs.args }}
+        CI_SARIF: ${{ inputs.sarif }}
+        CI_CBOM: ${{ inputs.cbom }}
+        CI_BASELINE: ${{ inputs.baseline }}
+      run: |
+        set +e
+        opts=(--no-color)
+        [ -n "$CI_SARIF" ] && opts+=(--sarif "$CI_SARIF")
+        [ -n "$CI_CBOM" ] && opts+=(--cbom "$CI_CBOM")
+        [ -n "$CI_BASELINE" ] && opts+=(--baseline "$CI_BASELINE")
+        read -r -a extra <<< "$CI_ARGS"
+        node "$GITHUB_ACTION_PATH/bin/crypto-inventory.js" "$CI_PATH" "${opts[@]}" "${extra[@]}" | tee crypto-inventory.txt
+        code=${PIPESTATUS[0]}
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        { echo '### crypto-inventory'; echo '```'; tail -n 4 crypto-inventory.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        [ "$code" = 1 ] && exit 1
+        exit 0
+    - if: inputs.upload-sarif == 'true' && inputs.sarif != ''
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif }}
+        category: crypto-inventory
+    - if: inputs.fail == 'true' && steps.scan.outputs.exit-code == '2'
+      shell: bash
+      run: echo "::error::crypto-inventory found secret-exposure or legacy findings" && exit 1

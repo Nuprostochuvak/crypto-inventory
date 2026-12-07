@@ -28,8 +28,10 @@ const RULES = [
   [/\bed25519\.(GenerateKey|Sign|Verify|NewKeyFromSeed)\b/, (m) => ({ algorithm: 'ed25519', api: `ed25519.${m[1]}` })],
   [/\brsa\.GenerateKey\([^,]+,\s*(\d+)\)/, (m) => ({ algorithm: 'rsa', bits: +m[1], api: 'rsa.GenerateKey' })],
   [/\bcurve25519\.(X25519|ScalarMult)\b/, () => ({ algorithm: 'x25519', api: 'curve25519' })],
-  // Post-quantum (positive)
-  [/\b(mlkem\.GenerateKey(?:768|1024)|crypto\/mlkem|ML-?KEM-?(?:512|768|1024)|X25519MLKEM768|ml_kem\w*|Kyber\d+)\b/i, (m) => ({ algorithm: 'ml-kem', api: m[1] })],
+  // Post-quantum (positive). Hybrid key exchange first, then pure KEM, then PQ signatures.
+  [/\b(X25519MLKEM768|X25519Kyber768Draft00|mlkem768x25519(?:-sha256)?|MLKEM768X25519|SecP256r1MLKEM768|SecP384r1MLKEM1024|sntrup761x25519(?:-sha512)?|x25519[_-]mlkem768)\b/i, (m) => ({ algorithm: 'hybrid-kex', curve: m[1], api: m[1] })],
+  [/\b(mlkem\.(?:GenerateKey|NewDecapsulationKey|NewEncapsulationKey)(?:768|1024)|crypto\/mlkem|ML-?KEM-?(?:512|768|1024)|ml_kem_?\d*|MLKEM(?:512|768|1024)|Kyber\d+)\b/i, (m) => ({ algorithm: 'ml-kem', curve: m[1], api: m[1] })],
+  [/\b(ML-?DSA-?(?:44|65|87)|ml_dsa_?\d*|MLDSA(?:44|65|87)|SLH-?DSA[\w-]*|slh_dsa\w*|Dilithium[2-5])\b/i, (m) => ({ algorithm: 'pq-signature', curve: m[1], api: m[1] })],
   // Bare curve names in string literals (catch-all, lower confidence)
   [/['"`](secp256k1|prime256v1|secp256r1|secp384r1|secp521r1|P-256|P-384|P-521|BN254|bn256|alt_bn128|BLS12-381|bls12_381)['"`]/, (m) => ({ algorithm: 'ec', curve: m[1], api: 'curve name literal' })],
   [/\b(bls12_381|bls12381|BLS12-381|bn254|alt_bn128)\b/, (m) => ({ algorithm: 'ec', curve: m[1], api: 'pairing curve' })],
@@ -51,6 +53,7 @@ export function detectCode(file, text) {
       if (!r) continue;
       const curve = r.curve ? normalizeCurve(r.curve) : /^(ed|x)\d+$/.test(r.algorithm) ? normalizeCurve(r.algorithm) : undefined;
       const key = `${r.algorithm}|${curve}`;
+      if (r.algorithm === 'ml-kem' && [...seen].some((k) => k.startsWith('hybrid-kex|'))) continue;
       if (seen.has(key) || (curve && [...seen].some((s) => s.endsWith('|' + curve)))) continue;
       seen.add(key);
       out.push({

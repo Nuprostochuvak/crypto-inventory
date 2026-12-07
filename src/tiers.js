@@ -7,10 +7,11 @@
 //                    P-384/P-521, plus EdDSA. Also the subject of an UNCONFIRMED Dec 2026
 //                    claim of an AI-found classical attack. Not "broken": watch and inventory.
 //   ok-for-now       P-384, P-521, RSA >= 2048 (>= 3072 recommended)
-//   pq-hybrid        ML-KEM / hybrid post-quantum key exchange present (positive finding)
+//   pq-hybrid        hybrid post-quantum key exchange (X25519MLKEM768, mlkem768x25519...) (positive)
+//   pq-other         pure PQ primitives: ML-KEM, ML-DSA, SLH-DSA (positive, but not a deployed hybrid)
 //   info             context with no direct risk (HMAC JWT, TLS 1.2/1.3, unknown RSA size)
 
-export const TIERS = ['secret-exposure', 'legacy', 'watch-ecc', 'ok-for-now', 'pq-hybrid', 'info'];
+export const TIERS = ['secret-exposure', 'legacy', 'watch-ecc', 'ok-for-now', 'pq-hybrid', 'pq-other', 'info'];
 
 export const TIER_NOTES = {
   'secret-exposure': 'Private key material in the scanned tree. Rotate the key and remove it from history.',
@@ -18,6 +19,7 @@ export const TIER_NOTES = {
   'watch-ecc': 'On the NSA Dec 2026 inventory list (ECC other than P-384/P-521, plus EdDSA); also named in an unconfirmed claim of a classical attack. Inventory it; plan a swap path.',
   'ok-for-now': 'Not on the NSA inventory list. Still quantum-vulnerable long term; keep it swappable.',
   'pq-hybrid': 'Hybrid post-quantum key exchange configured. Good.',
+  'pq-other': 'Post-quantum primitive (ML-KEM, ML-DSA, SLH-DSA) used directly. Good, but not by itself a hybrid key exchange.',
   info: 'Context only.',
 };
 
@@ -32,6 +34,10 @@ const CURVE_ALIASES = {
   'p-521': 'P-521', p521: 'P-521', secp521r1: 'P-521', nistp521: 'P-521',
   'p-224': 'P-224', secp224r1: 'P-224', 'p-192': 'P-192', prime192v1: 'P-192',
   secp256k1: 'secp256k1', 'p-256k': 'secp256k1',
+  curvep256: 'P-256', curvep384: 'P-384', curvep521: 'P-521', 'tls.curvep256': 'P-256', 'tls.curvep384': 'P-384', 'tls.curvep521': 'P-521',
+  'tls.x25519': 'X25519', x25519mlkem768: 'X25519MLKEM768', 'tls.x25519mlkem768': 'X25519MLKEM768', x25519_mlkem768: 'X25519MLKEM768',
+  secp256r1mlkem768: 'SecP256r1MLKEM768', 'tls.secp256r1mlkem768': 'SecP256r1MLKEM768',
+  secp384r1mlkem1024: 'SecP384r1MLKEM1024', 'tls.secp384r1mlkem1024': 'SecP384r1MLKEM1024',
   x25519: 'X25519', curve25519: 'X25519', ed25519: 'Ed25519', x448: 'X448', ed448: 'Ed448', eddsa: 'EdDSA',
   bn254: 'BN254', bn256: 'BN254', alt_bn128: 'BN254', 'bls12-381': 'BLS12-381', bls12_381: 'BLS12-381', bls12381: 'BLS12-381',
   brainpoolp256r1: 'brainpoolP256r1', brainpoolp384r1: 'brainpoolP384r1', brainpoolp512r1: 'brainpoolP512r1',
@@ -42,13 +48,23 @@ export function normalizeCurve(name) {
   return CURVE_ALIASES[String(name).toLowerCase()] || String(name);
 }
 
-const PQ_RE = /ml-?kem|mlkem|kyber|sntrup|x25519mlkem|secp256r1mlkem|secp384r1mlkem|ml-?dsa|slh-?dsa/i;
+const PQ_RE = /ml-?kem|mlkem|kyber|sntrup|x25519mlkem|secp256r1mlkem|secp384r1mlkem|ml-?dsa|slh-?dsa|dilithium|sphincs/i;
+const HYBRID_RE = /x25519[_-]?(?:ml-?kem|kyber)|(?:ml-?kem|kyber)\d*[_-]?x25519|secp\d+r1[_-]?mlkem|sntrup\d*x25519|mlkem\d+(?:nist)?p\d+/i;
+const PQ_SIG_RE = /ml-?dsa|slh-?dsa|dilithium|sphincs|falcon-?\d/i;
 export const isPQ = (name) => PQ_RE.test(String(name));
+/** 'hybrid-kex' | 'signature' | 'kem' | null */
+export function pqKind(name) {
+  const s = String(name);
+  if (HYBRID_RE.test(s)) return 'hybrid-kex';
+  if (PQ_SIG_RE.test(s)) return 'signature';
+  return PQ_RE.test(s) ? 'kem' : null;
+}
+export const pqTier = (name) => (pqKind(name) === 'hybrid-kex' ? 'pq-hybrid' : 'pq-other');
 
 /** Tier for an elliptic curve (any alias). */
 export function curveTier(curve) {
   const c = normalizeCurve(curve);
-  if (isPQ(c)) return 'pq-hybrid';
+  if (isPQ(c)) return pqTier(c);
   if (c === 'P-384' || c === 'P-521') return 'ok-for-now';
   if (c === 'P-192' || /^sect\d|^secp1[0-6]\d/.test(c)) return 'legacy'; // short or binary curves
   return 'watch-ecc';
@@ -68,7 +84,7 @@ export function classify({ algorithm, curve, bits, sigHash } = {}) {
   const a = String(algorithm || '').toLowerCase();
   const tiers = [];
   if (sigHash && /sha-?1(?!\d)|md5|md2/i.test(sigHash)) tiers.push('legacy');
-  if (isPQ(a) || (curve && isPQ(curve))) tiers.push('pq-hybrid');
+  if (isPQ(a) || (curve && isPQ(curve))) tiers.push(pqTier(curve && isPQ(curve) ? curve : a));
   else if (a.startsWith('rsa')) tiers.push(rsaTier(bits));
   else if (a === 'dsa' || a === 'dss' || a === 'ssh-dss') tiers.push('legacy');
   else if (a === 'ec' || a === 'ecdsa' || a === 'ecdh') tiers.push(curve ? curveTier(curve) : 'watch-ecc');

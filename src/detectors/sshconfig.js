@@ -1,14 +1,14 @@
 // crypto-inventory: ignore-file
 // OpenSSH server/client config: KexAlgorithms, HostKeyAlgorithms, PubkeyAcceptedAlgorithms, HostKey.
 import { basename } from 'node:path';
-import { isPQ, worst } from '../tiers.js';
+import { isPQ, pqTier, worst } from '../tiers.js';
 
 const SSH_CONF = /^(sshd?_config|ssh_config)(\.\w+)?$/;
 const PQ_KEX = ['mlkem768x25519-sha256', 'sntrup761x25519-sha512', 'sntrup761x25519-sha512@openssh.com'];
 
 /** Tier for a single SSH algorithm name (kex, host key or signature). */
 export function sshAlgTier(a) {
-  if (isPQ(a)) return 'pq-hybrid';
+  if (isPQ(a)) return pqTier(a);
   if (/^ssh-dss|group1-sha1|group14-sha1|group-exchange-sha1|^ssh-rsa$/.test(a)) return 'legacy'; // ssh-rsa = SHA-1 signatures
   if (/nistp384|nistp521/.test(a)) return 'ok-for-now';
   if (/curve25519|ed25519|ed448|nistp256|ecdh|ecdsa/.test(a)) return 'watch-ecc';

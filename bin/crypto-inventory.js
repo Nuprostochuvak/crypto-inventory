@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // crypto-inventory: ignore-file
-// CLI: node bin/crypto-inventory.js <path> [--json] [--md report.md] [--ignore <glob>] [--max-size bytes]
+// CLI: node bin/crypto-inventory.js <path> [options]; see HELP.
 import { writeFileSync, existsSync, readFileSync } from 'node:fs';
-import { scan, exitCodeFor, DEFAULT_MAX_SIZE } from '../src/scan.js';
+import { scan, exitCodeFor, summarize, DEFAULT_MAX_SIZE } from '../src/scan.js';
+import { toSarif, toCbom, makeBaseline, applyBaseline } from '../src/formats.js';
 import { toTable, toJSON, toMarkdown } from '../src/report.js';
 
 const HELP = `crypto-inventory - find where cryptographic algorithms and keys live
@@ -12,17 +13,23 @@ Usage: crypto-inventory <path> [options]
 Options:
   --json            print machine-readable JSON to stdout
   --md <file>       also write a Markdown report to <file>
+  --sarif <file>    also write SARIF 2.1.0 (GitHub code scanning); info and pq-* tiers left out
+  --cbom <file>     also write a CycloneDX 1.6 CBOM (cryptographic bill of materials)
+  --baseline <file> only findings NOT in this baseline count for the exit code (and are marked "new")
+  --write-baseline <file>  save the current findings as a baseline
+  --prod-only       drop findings in test, example, docs and vendor paths
+  --test-path <glob>  treat matching paths as tests (repeatable)
   --ignore <glob>   skip matching paths (repeatable; node_modules, .git, dist are always skipped)
   --max-size <n>    skip files larger than n bytes (default ${DEFAULT_MAX_SIZE})
   --no-color        plain table output
   -h, --help        show this help
   -v, --version     show version
 
-Exit codes: 0 ok, 2 secret-exposure or legacy findings present, 1 usage error.
+Exit codes: 0 ok, 2 secret-exposure or legacy findings present (new ones only, with --baseline), 1 usage error.
 `;
 
 function parseArgs(argv) {
-  const o = { ignore: [], json: false, md: null, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
+  const o = { ignore: [], testPaths: [], json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
@@ -31,6 +38,12 @@ function parseArgs(argv) {
     else if (a === '--json') o.json = true;
     else if (a === '--md') o.md = val();
     else if (a === '--ignore') o.ignore.push(val());
+    else if (a === '--sarif') o.sarif = val();
+    else if (a === '--cbom') o.cbom = val();
+    else if (a === '--baseline') o.baseline = val();
+    else if (a === '--write-baseline') o.writeBaseline = val();
+    else if (a === '--prod-only') o.prodOnly = true;
+    else if (a === '--test-path') o.testPaths.push(val());
     else if (a === '--max-size') o.maxSize = Number(val());
     else if (a === '--no-color') o.color = false;
     else if (a.startsWith('-')) throw new Error(`unknown option ${a}`);
@@ -51,11 +64,21 @@ function main() {
   }
   if (!o.path) { process.stderr.write(HELP); return 1; }
   if (!existsSync(o.path)) { process.stderr.write(`error: ${o.path} does not exist\n`); return 1; }
-  const result = scan(o.path, { ignore: o.ignore, maxSize: o.maxSize });
+  const result = scan(o.path, { ignore: o.ignore, maxSize: o.maxSize, testPaths: o.testPaths, prodOnly: o.prodOnly });
+  let gate = result.summary;
+  if (o.baseline) {
+    if (!existsSync(o.baseline)) { process.stderr.write(`error: baseline ${o.baseline} does not exist\n`); return 1; }
+    const fresh = applyBaseline(result.findings, JSON.parse(readFileSync(o.baseline, 'utf8')));
+    gate = summarize(fresh);
+    result.newSummary = gate;
+  }
+  if (o.writeBaseline) writeFileSync(o.writeBaseline, JSON.stringify(makeBaseline(result.findings), null, 2) + '\n');
+  if (o.sarif) writeFileSync(o.sarif, toSarif(result));
+  if (o.cbom) writeFileSync(o.cbom, toCbom(result));
   if (o.md) writeFileSync(o.md, toMarkdown(result));
   process.stdout.write(o.json ? toJSON(result) : toTable(result, { color: o.color }));
   if (o.md && !o.json) process.stdout.write(`Markdown report written to ${o.md}\n`);
-  return exitCodeFor(result.summary);
+  return exitCodeFor(gate);
 }
 
 process.exitCode = main();

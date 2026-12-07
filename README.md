@@ -18,9 +18,10 @@ On December 2, 2026 the NSA published an advisory asking operators to inventory 
 | Keys | PKCS#8 `PRIVATE KEY`, SEC1 `EC PRIVATE KEY`, `RSA PRIVATE KEY`, `OPENSSH PRIVATE KEY` (parsed without `ssh-keygen`), `PUBLIC KEY`, SSH public keys (`ssh-ed25519`, `ecdsa-sha2-nistp256`, `ssh-rsa`, ...) in `authorized_keys`, `known_hosts`, `.pub`. PKCS#12/JKS keystores are flagged without being parsed |
 | Committed secrets | Any private key in the scanned tree is reported again as a separate `secret-exposure` finding |
 | JWT | `ES256/ES384/ES512/ES256K/EdDSA/RS*/PS*/HS*` in code, `.env`, YAML/JSON/TOML (jsonwebtoken, jose, ...) |
-| TLS config | nginx `ssl_ecdh_curve`, `ssl_protocols`, `ssl_ciphers`; Apache `SSLOpenSSLConfCmd Curves`, `SSLProtocol`; Caddy `curves`/`protocols`; HAProxy `curves`, `ssl-default-bind-curves`, `ssl-min-ver`, ciphers; OpenSSL `Groups`; Node `ecdhCurve`/`minVersion`. Notes whether a hybrid PQ group (`X25519MLKEM768`) is configured |
+| TLS defaults | `go.mod`: Go 1.24+ means `crypto/tls` offers `X25519MLKEM768` by default (Go 1.23: draft Kyber); `godebug tlsmlkem=0` turns it off. A Caddyfile with TLS and no curve list gets Caddy 2.10+'s hybrid default. nginx/Apache/HAProxy without a curve list depend on the linked OpenSSL (3.5+ defaults include `X25519MLKEM768`) |
+| TLS config | Go `tls.Config{CurvePreferences: []tls.CurveID{...}}` (an explicit list without a hybrid ID turns off Go's default); nginx `ssl_ecdh_curve`, `ssl_protocols`, `ssl_ciphers`; Apache `SSLOpenSSLConfCmd Curves`, `SSLProtocol`; Caddy `curves`/`protocols`; HAProxy `curves`, `ssl-default-bind-curves`, `ssl-min-ver`, ciphers; OpenSSL `Groups` (incl. 3.5 tuple syntax `?*X25519MLKEM768 / X25519`); YAML (Envoy, Envoy Gateway, Traefik, ingress-nginx) and TOML (Traefik); Node `ecdhCurve`/`minVersion`. Notes whether a hybrid PQ group (`X25519MLKEM768`) is configured |
 | SSH config | `sshd_config`/`ssh_config`: `KexAlgorithms` (flags missing `mlkem768x25519-sha256` / `sntrup761x25519-sha512`), `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `HostKey` files |
-| Code | JS/TS (`generateKeyPairSync('ec'/'ed25519'/'rsa')`, `createECDH`, WebCrypto `namedCurve`), Python `cryptography` (`ec.SECP256R1()`, `Ed25519PrivateKey`, `rsa.generate_private_key`), Go (`elliptic.P256()`, `ecdh.X25519()`, `ed25519.*`, `rsa.GenerateKey`, `mlkem`), curve name literals (`secp256k1`, `prime256v1`, `BLS12-381`, ...) |
+| Code | JS/TS (`generateKeyPairSync('ec'/'ed25519'/'rsa')`, `createECDH`, WebCrypto `namedCurve`), Python `cryptography` (`ec.SECP256R1()`, `Ed25519PrivateKey`, `rsa.generate_private_key`), Go (`elliptic.P256()`, `ecdh.X25519()`, `ed25519.*`, `rsa.GenerateKey`), post-quantum names (hybrid `X25519MLKEM768`/`mlkem768x25519`, `ML-KEM-*`, `ML-DSA-*`, `SLH-DSA`), curve name literals (`secp256k1`, `prime256v1`, `BLS12-381`, ...) |
 
 ## Risk tiers
 
@@ -32,8 +33,11 @@ All tier logic lives in [`src/tiers.js`](src/tiers.js).
 | `legacy` | RSA < 2048, DSA, SHA-1/MD5 signatures, TLS < 1.2, weak ciphers, SSH `ssh-rsa`/SHA-1 kex. Weak today, quantum or not |
 | `watch-ecc` | P-256/secp256r1/prime256v1, secp256k1, X25519/Ed25519/EdDSA, BN254, BLS12-381, other non-P-384/P-521 curves. On the NSA inventory list; also the subject of the unconfirmed Dec 2026 claim. Not "broken": inventory it and plan a swap path |
 | `ok-for-now` | P-384, P-521, RSA >= 2048 (>= 3072 recommended). Not on the NSA list, but still quantum-vulnerable long term |
-| `pq-hybrid` | ML-KEM / hybrid groups present (positive finding) |
+| `pq-hybrid` | Hybrid post-quantum key exchange (`X25519MLKEM768`, `mlkem768x25519-sha256`, ...) configured or on by default (positive) |
+| `pq-other` | Pure PQ primitives used directly: ML-KEM, ML-DSA, SLH-DSA (positive, but not by itself a hybrid key exchange) |
 | `info` | Context: HMAC JWTs, TLS 1.2/1.3, RSA JWTs where the key size is unknown |
+
+Every finding also has a **path context**: `code`, `test`, `example`, `docs` or `vendor` (third-party code such as `vendor/`, `third_party/`). A key under `testdata/` is not a leak, and an algorithm in `vendor/` is not your choice. `--prod-only` keeps only `code`.
 
 ## Install and run
 
@@ -50,68 +54,89 @@ crypto-inventory /etc --ignore 'ssl/certs/**'
 Options:
 
 ```
-node bin/crypto-inventory.js <path> [--json] [--md report.md] [--ignore <glob>]... [--max-size <bytes>] [--no-color]
+--json                  machine-readable JSON on stdout
+--md <file>             Markdown report (summary, findings, "what to do this week")
+--sarif <file>          SARIF 2.1.0 for GitHub code scanning (info and pq-* tiers left out)
+--cbom <file>           CycloneDX 1.6 CBOM: a cryptographic bill of materials
+--baseline <file>       only findings not in the baseline count for the exit code; they are marked new
+--write-baseline <file> save today's findings as the baseline
+--prod-only             drop findings in test, example, docs and vendor paths
+--test-path <glob>      treat matching paths as tests (repeatable)
+--ignore <glob>         skip matching paths (repeatable)
+--max-size <bytes>      skip larger files (default 2 MB)
+--no-color
 ```
 
-- `--json` prints machine-readable output; `--md <file>` writes a Markdown report (summary, findings, "what to do this week").
-- `node_modules`, `.git` and `dist` are always skipped. `--ignore` takes simple globs (`*`, `**`, `?`) matched against the relative path and the file name.
-- Files over 2 MB are skipped (`--max-size`). Symlinks are followed only if they resolve inside the scanned root.
+- `node_modules`, `.git` and `dist` are always skipped. Globs support `*`, `**`, `?` and match the relative path and the file name.
+- Symlinks are followed only if they resolve inside the scanned root.
 - A file whose first lines contain `crypto-inventory: ignore-file` is skipped by the text detectors (PEM keys and certificates are still reported). This repo uses it for its own detector sources. Use it sparingly.
-- Exit codes: `0` normally, `2` if any `secret-exposure` or `legacy` finding exists, `1` on usage errors.
+- Exit codes: `0` normally, `2` if any `secret-exposure` or `legacy` finding exists (with `--baseline`: any new one), `1` on usage errors.
+- One detector failing on one file never stops the scan; failures are listed under `errors` in the JSON. The test suite runs the CLI on 300 mutated keys and certificates to keep it that way.
+
+### CBOM
+
+`--cbom` writes a [CycloneDX 1.6](https://cyclonedx.org/capabilities/cbom/) document: one `cryptographic-asset` component per algorithm (with `primitive`, curve and `nistQuantumSecurityLevel`), certificate, key (private keys found in the tree are marked `compromised`) and protocol (TLS, SSH), each with `evidence.occurrences` pointing at files and lines. Like every other output it contains no key material.
 
 ## Sample output
 
 Excerpt from running on `test/fixtures` (full report: [`docs/sample-report.md`](docs/sample-report.md)):
 
 ```
-TIER             KIND                  ALGORITHM      DETAIL                        LOCATION                     NOTE
-secret-exposure  private-key-exposure  ec                                           keys/ec-p256.pkcs8.pem:1     private key in scanned tree; rotate it and purge from history (SHA256…
-legacy           certificate           rsa            1024 bits                     certs/bundle.pem:13          CN=fake-rsa1024-sha1.example.test; sig=sha1WithRSAEncryption; expires…
-watch-ecc        jwt-alg               ES256          P-256                         app/.env:2                   JWS signing algorithm
-watch-ecc        tls-config            ecdh-groups    X25519, P-256, P-384          config/nginx.conf:9          nginx: no hybrid PQ group (consider X25519MLKEM768 where supported)
-watch-ecc        ssh-config            KexAlgorithms  curve25519-sha256,ecdh-sha2…  config/sshd_config:6         no hybrid PQ kex: add mlkem768x25519-sha256 (OpenSSH >= 9.9) or sntru…
-watch-ecc        private-key           ec             P-256                         keys/ec-p256.pkcs8.pem:1     PRIVATE KEY; SHA256:jAhL11XtVS6Uru82y4NQ2cyu7Rizo5YjHjO+cVW3zaM
-ok-for-now       certificate           rsa            3072 bits                     certs/rsa3072.crt:1          CN=fake-rsa3072.example.test; sig=sha256WithRSAEncryption; expires 20…
-pq-hybrid        tls-config            ecdh-groups    X25519MLKEM768, X25519, P-3…  config/nginx-pq.conf:8       nginx: hybrid PQ group present (X25519MLKEM768)
+TIER             KIND                  ALGORITHM                 DETAIL                        LOCATION                         CTX   NOTE
+---------------  --------------------  ------------------------  ----------------------------  -------------------------------  ----  ------------------------------------------------------------
+secret-exposure  private-key-exposure  ec                                                      keys/ec-p256.pkcs8.pem:1         code  private key in scanned tree; rotate it and purge from histo…
+legacy           certificate           rsa                       1024 bits                     certs/bundle.pem:13              code  CN=fake-rsa1024-sha1.example.test; sig=sha1WithRSAEncryptio…
+watch-ecc        jwt-alg               ES256                     P-256                         app/.env:2                       code  JWS signing algorithm
+watch-ecc        tls-config            ecdh-groups               X25519, P-256, P-384          config/nginx.conf:9              code  nginx: no hybrid PQ group (consider X25519MLKEM768 where su…
+watch-ecc        ssh-config            KexAlgorithms             curve25519-sha256,ecdh-sha2…  config/sshd_config:6             code  no hybrid PQ kex: add mlkem768x25519-sha256 (OpenSSH >= 9.9…
+ok-for-now       certificate           rsa                       3072 bits                     certs/rsa3072.crt:1              code  CN=fake-rsa3072.example.test; sig=sha256WithRSAEncryption; …
+pq-hybrid        tls-config            ecdh-groups               X25519MLKEM768, X25519, P-3…  config/nginx-pq.conf:8           code  nginx: hybrid PQ group present (X25519MLKEM768)
 
-Scanned 24 files, 51 findings: secret-exposure=5 legacy=7 watch-ecc=23 ok-for-now=8 pq-hybrid=2 info=6
+Scanned 26 files, 53 findings: secret-exposure=5 legacy=7 watch-ecc=24 ok-for-now=8 pq-hybrid=3 pq-other=0 info=6
+By path: code=53 test=0 example=0 docs=0 vendor=0
 ```
 
 ## Use in CI (GitHub Actions)
 
-The job fails (exit code 2) when a private key is committed or legacy crypto shows up. The Markdown report is uploaded as an artifact either way.
+The repository is also a GitHub Action. It uploads SARIF to code scanning (findings show up under **Security**), writes a CBOM, and fails the job on committed private keys or legacy crypto:
 
 ```yaml
 name: crypto-inventory
 on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: Nuprostochuvak/crypto-inventory@main
         with:
-          node-version: 20
-      - name: Fetch crypto-inventory
-        run: git clone --depth 1 https://github.com/Nuprostochuvak/crypto-inventory /tmp/crypto-inventory
-      - name: Scan
-        run: node /tmp/crypto-inventory/bin/crypto-inventory.js . --md crypto-report.md --ignore 'test/fixtures/**'
+          args: --prod-only
+          # baseline: .crypto-inventory-baseline.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: crypto-inventory-report
-          path: crypto-report.md
+          name: cbom
+          path: crypto-inventory.cbom.json
 ```
 
-To report without failing the build, append `|| true` to the scan step, or check the JSON output (`--json`) with your own policy.
+Inputs: `path` (default `.`), `args`, `sarif`, `upload-sarif` (default `true`), `cbom`, `baseline`, `fail` (default `true`). Output: `exit-code`.
+
+**Adopting on an existing codebase:** run once with `--write-baseline .crypto-inventory-baseline.json`, commit the file, then set `baseline:`. Old findings stay visible in reports but only new keys and new legacy crypto fail the build. Fingerprints ignore line numbers, so moving code around does not create "new" findings.
 
 ## Limitations
 
 - **Heuristics.** Code and config detection uses regular expressions. Expect false positives (a curve name in a comment or test) and false negatives (algorithms chosen at runtime, wrapped in helper libraries, or set by library defaults).
-- **Defaults are invisible.** If a server relies on its TLS library or OpenSSH defaults, the tool can only say "defaults apply". Check the actual versions (`openssl version`, `sshd -V`) or probe the live endpoint.
+- **Defaults are partly visible.** Go versions (from `go.mod`) and Caddy are handled. For nginx/Apache/HAProxy and OpenSSH the tool can only say "the library default applies": the `go` directive is a minimum, and the OpenSSL version is not in the repo. Check the actual versions (`openssl version`, `sshd -V`) or probe the live endpoint.
 - **Only files.** It does not see HSMs, cloud KMS keys, keys inside databases or secrets managers, vendor appliances, or what clients and partners negotiate.
 - **Not parsed:** encrypted PEM keys (reported without algorithm details), PKCS#12/JKS contents, PGP keys, Windows certificate stores, binary formats other than DER certificates.
 - **Not a security guarantee.** A clean report does not mean a system is safe, and a `watch-ecc` finding does not mean it is broken. Use it as the start of an inventory, not as the end of one.
+
+## Field test: 100 open-source projects
+
+The tool was run on 100 popular repositories (33 Node/TS, 33 Python, 34 Go) in December 2026: [results and methodology](docs/scan-2026-12.md). That run found and fixed a crash on binary-curve keys and led to the Go-defaults, path-context and PQ-split features of 0.2.0.
 
 ## Development
 
