@@ -1,0 +1,7 @@
+# Fake test config: Traefik TLS options without a PQ group.
+tls:
+  options:
+    default:
+      curvePreferences:
+        - CurveP256
+        - X25519

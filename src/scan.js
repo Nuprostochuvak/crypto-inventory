@@ -3,7 +3,7 @@
 import { readdirSync, lstatSync, statSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, sep, basename } from 'node:path';
 import { detectKeys } from './detectors/keys.js';
-import { detectTls } from './detectors/tls.js';
+import { detectTls, detectYamlTls } from './detectors/tls.js';
 import { detectSshConfig } from './detectors/sshconfig.js';
 import { detectJwt } from './detectors/jwt.js';
 import { detectCode } from './detectors/code.js';
@@ -65,7 +65,7 @@ export function scanFile(abs, display) {
   if (!text) return out;
   const s = buf.toString('utf8');
   if (s.slice(0, 300).includes(IGNORE_MARK)) return out;
-  return out.concat(detectTls(display, s), detectSshConfig(display, s), detectJwt(display, s), detectCode(display, s));
+  return out.concat(detectTls(display, s), detectYamlTls(display, s), detectSshConfig(display, s), detectJwt(display, s), detectCode(display, s));
 }
 
 /** Scan a path. Returns { root, files, skipped, findings, summary }. */

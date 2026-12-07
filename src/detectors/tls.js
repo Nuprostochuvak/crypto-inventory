@@ -84,3 +84,45 @@ export function detectTls(file, text) {
   }
   return out;
 }
+
+// --- YAML TLS settings (Kubernetes / gateways) -------------------------------
+// Envoy Gateway ClientTrafficPolicy `tls.ecdhCurves`, Envoy proxy `ecdh_curves`,
+// Traefik `curvePreferences`, ingress-nginx ConfigMap `ssl-ecdh-curve`.
+const YAML_FILE = /\.ya?ml$/i;
+const YAML_KEYS = [
+  [/^(\s*)(?:-\s+)?ecdhCurves\s*:\s*(.*)$/, 'envoy-gateway'],
+  [/^(\s*)(?:-\s+)?ecdh_curves\s*:\s*(.*)$/, 'envoy'],
+  [/^(\s*)(?:-\s+)?curvePreferences\s*:\s*(.*)$/, 'traefik'],
+  [/^(\s*)(?:-\s+)?ssl-ecdh-curve\s*:\s*(.*)$/, 'ingress-nginx'],
+];
+
+/** Reads an inline value ([a, b] or "a:b") or the block list ("- a") that follows. */
+function yamlList(lines, i, indent, inline) {
+  const v = inline.replace(/\s+#.*$/, '').trim();
+  if (v) return v.replace(/^\[|\]$/g, '').replace(/['"]/g, '');
+  const items = [];
+  for (let j = i + 1; j < lines.length; j++) {
+    const m = lines[j].match(/^(\s*)-\s+['"]?([^'"#\s]+)/);
+    if (!m) { if (lines[j].trim() === '' || /^\s*#/.test(lines[j])) continue; break; }
+    if (m[1].length < indent) break;
+    items.push(m[2]);
+  }
+  return items.join(',');
+}
+
+export function detectYamlTls(file, text) {
+  if (!YAML_FILE.test(basename(file))) return [];
+  const out = [];
+  const lines = text.split('\n');
+  lines.forEach((raw, i) => {
+    if (/^\s*#/.test(raw)) return;
+    for (const [re, src] of YAML_KEYS) {
+      const m = raw.match(re);
+      if (!m) continue;
+      const value = yamlList(lines, i, m[1].length, m[2]);
+      if (value) out.push(curvesFinding(file, i + 1, value, src));
+      break;
+    }
+  });
+  return out;
+}

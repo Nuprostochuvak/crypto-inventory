@@ -89,3 +89,19 @@ test('non-config files are ignored by config detectors', () => {
   assert.deepEqual(detectTls('README.md', 'ssl_protocols TLSv1;'), []);
   assert.deepEqual(detectSshConfig('notes.txt', 'KexAlgorithms curve25519-sha256'), []);
 });
+
+test('yaml: Envoy Gateway ecdhCurves with hybrid PQ is pq-hybrid', async () => {
+  const { detectYamlTls } = await import('../src/detectors/tls.js');
+  const fs = detectYamlTls('config/k8s/envoy-gateway.yaml', read('config/k8s/envoy-gateway.yaml'));
+  assert.equal(fs.length, 1);
+  assert.equal(fs[0].tier, 'pq-hybrid');
+  assert.match(fs[0].note, /envoy-gateway: hybrid PQ group present/);
+});
+
+test('yaml: Traefik block-list curvePreferences without PQ is watch-ecc', async () => {
+  const { detectYamlTls } = await import('../src/detectors/tls.js');
+  const fs = detectYamlTls('config/k8s/traefik.yml', read('config/k8s/traefik.yml'));
+  assert.equal(fs.length, 1);
+  assert.equal(fs[0].tier, 'watch-ecc');
+  assert.match(fs[0].note, /traefik: no hybrid PQ group/);
+});
