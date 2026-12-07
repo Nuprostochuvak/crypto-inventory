@@ -10,10 +10,39 @@ const SSH_PUB_RE = /(?:^|[\s,])((?:sk-)?(?:ssh-ed25519|ssh-ed448|ssh-rsa|ssh-dss
 const KEYSTORE_EXT = /\.(p12|pfx|jks|keystore|bcfks)$/i;
 const DER_EXT = /\.(der|cer|crt|cert)$/i;
 
+const EC_OIDS = {
+  '2a8648ce3d030107': 'P-256', '2b81040022': 'P-384', '2b81040023': 'P-521', '2b8104000a': 'secp256k1',
+  '2b81040021': 'P-224', '2a8648ce3d030101': 'P-192', '2b8104001c': 'secp128r1', '2b81040006': 'secp112r1',
+  '2b81040001': 'sect163k1', '2b8104000f': 'sect163r2', '2b8104001a': 'sect233k1', '2b8104001b': 'sect233r1',
+  '2b81040010': 'sect283k1', '2b81040011': 'sect283r1', '2b81040024': 'sect409k1', '2b81040025': 'sect409r1',
+  '2b81040026': 'sect571k1', '2b81040027': 'sect571r1',
+  '2b2403030208010107': 'brainpoolP256r1', '2b240303020801010b': 'brainpoolP384r1', '2b240303020801010d': 'brainpoolP512r1',
+};
+const ID_EC_PUBLIC_KEY = Buffer.from('06072a8648ce3d0201', 'hex');
+
+/** Curve of an EC key read from its SPKI DER. Node aborts the process (native assert, not an exception)
+ *  on asymmetricKeyDetails for curves it cannot describe, e.g. binary curves in test vectors. */
+export function ecCurveFromSpki(der) {
+  const i = der.indexOf(ID_EC_PUBLIC_KEY);
+  if (i < 0) return undefined;
+  const j = i + ID_EC_PUBLIC_KEY.length;
+  if (der[j] !== 0x06) return 'explicit-params';
+  const oid = der.subarray(j + 2, j + 2 + der[j + 1]).toString('hex');
+  return EC_OIDS[oid] || `unknown-curve:${oid}`;
+}
+
 /** Describe a KeyObject -> { algorithm, curve, bits }. */
 export function describeKey(key) {
-  const d = key.asymmetricKeyDetails || {};
   const algorithm = key.asymmetricKeyType;
+  if (algorithm === 'ec') {
+    let curve;
+    try {
+      const pub = key.type === 'private' ? createPublicKey(key) : key;
+      curve = ecCurveFromSpki(pub.export({ type: 'spki', format: 'der' }));
+    } catch { curve = undefined; }
+    return { algorithm, curve: normalizeCurve(curve) || curve, bits: undefined };
+  }
+  const d = key.asymmetricKeyDetails || {};
   return { algorithm, curve: normalizeCurve(d.namedCurve) || (/^(ed|x)\d+/.test(algorithm) ? algorithm.replace(/^ed/, 'Ed').replace(/^x/, 'X') : undefined), bits: d.modulusLength };
 }
 

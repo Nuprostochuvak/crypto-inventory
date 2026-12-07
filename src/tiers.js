@@ -50,7 +50,7 @@ export function curveTier(curve) {
   const c = normalizeCurve(curve);
   if (isPQ(c)) return 'pq-hybrid';
   if (c === 'P-384' || c === 'P-521') return 'ok-for-now';
-  if (c === 'P-192') return 'legacy';
+  if (c === 'P-192' || /^sect\d|^secp1[0-6]\d/.test(c)) return 'legacy'; // short or binary curves
   return 'watch-ecc';
 }
 

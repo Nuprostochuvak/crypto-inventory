@@ -116,3 +116,15 @@ test('garbage between PEM markers yields a parse-error, not a crash', () => {
   const fs = detectKeys('x.pem', Buffer.from(`-----BEGIN CERTIFICATE-----\n${'A'.repeat(80)}\n-----END CERTIFICATE-----\n`), true);
   assert.equal(fs[0].kind, 'parse-error');
 });
+
+test('EC curve read from SPKI DER; binary curves are legacy and do not crash', async () => {
+  const { ecCurveFromSpki } = await import('../src/detectors/keys.js');
+  const { curveTier } = await import('../src/tiers.js');
+  const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  assert.equal(ecCurveFromSpki(publicKey.export({ type: 'spki', format: 'der' })), 'P-256');
+  // id-ecPublicKey followed by the sect163k1 OID (1.3.132.0.1), as in pyca test vectors
+  const der = Buffer.from('3040301006072a8648ce3d020106052b81040001032c00', 'hex');
+  assert.equal(ecCurveFromSpki(der), 'sect163k1');
+  assert.equal(curveTier('sect163k1'), 'legacy');
+  assert.equal(ecCurveFromSpki(Buffer.from('300d06072a8648ce3d02013002', 'hex')), 'explicit-params');
+});
