@@ -1,0 +1,6 @@
+# FAKE test fixture
+auth:
+  jwt:
+    algorithm: RS256
+  internal_tokens:
+    alg: HS256

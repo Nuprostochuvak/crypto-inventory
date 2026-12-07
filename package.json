@@ -1,0 +1,35 @@
+{
+  "name": "crypto-inventory",
+  "version": "0.1.0",
+  "description": "Find where cryptographic algorithms and keys live in a project or server (ECC / post-quantum exposure inventory).",
+  "type": "module",
+  "bin": {
+    "crypto-inventory": "bin/crypto-inventory.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "fixtures": "node scripts/make-fixtures.js",
+    "sample-report": "node bin/crypto-inventory.js test/fixtures --md docs/sample-report.md --no-color"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "cryptography",
+    "inventory",
+    "post-quantum",
+    "ecc",
+    "tls",
+    "ssh",
+    "jwt",
+    "security"
+  ],
+  "author": "Valerij Tykhonov",
+  "license": "MIT"
+}
