@@ -49,13 +49,15 @@ export function describeKey(key) {
 function certFinding(file, line, cert) {
   const k = describeKey(cert.publicKey);
   const sig = certSignatureAlgorithm(cert.raw);
-  const expired = cert.validToDate ? cert.validToDate < new Date() : false;
+  // validToDate is Node 22.10+; validTo (a string) works on every supported version.
+  const validTo = cert.validTo ? new Date(cert.validTo) : null;
+  const expired = validTo && !isNaN(validTo) ? validTo < new Date() : false;
   const cn = (cert.subject.match(/CN=([^\n]+)/) || [])[1] || cert.subject.split('\n')[0];
   return {
     file, line, kind: 'certificate', algorithm: k.algorithm,
     detail: k.curve || (k.bits ? `${k.bits} bits` : ''),
     tier: classify({ ...k, sigHash: sig }),
-    note: `CN=${cn}; sig=${sig}; expires ${cert.validToDate?.toISOString().slice(0, 10)}${expired ? ' (EXPIRED)' : ''}; sha256 ${cert.fingerprint256.slice(0, 23)}...`,
+    note: `CN=${cn}; sig=${sig}; expires ${validTo && !isNaN(validTo) ? validTo.toISOString().slice(0, 10) : 'unknown'}${expired ? ' (EXPIRED)' : ''}; sha256 ${cert.fingerprint256.slice(0, 23)}...`,
   };
 }
 
