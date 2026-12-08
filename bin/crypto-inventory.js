@@ -6,6 +6,7 @@ import { scan, exitCodeFor, summarize, DEFAULT_MAX_SIZE } from '../src/scan.js';
 import { toSarif, toCbom, makeBaseline, applyBaseline } from '../src/formats.js';
 import { toTable, toJSON, toMarkdown } from '../src/report.js';
 import { checkHost } from '../src/host.js';
+import { toHtml } from '../src/html.js';
 import { checkSsh } from '../src/ssh.js';
 import { checkOidc } from '../src/oidc.js';
 import { loadImage } from '../src/image.js';
@@ -21,6 +22,7 @@ Options:
   --json            print machine-readable JSON to stdout
   --md <file>       also write a Markdown report to <file>
   --sarif <file>    also write SARIF 2.1.0 (GitHub code scanning); info and pq-* tiers left out
+  --html <file>     also write a self-contained HTML report with a readiness score
   --cbom <file>     also write a CycloneDX 1.6 CBOM (cryptographic bill of materials)
   --baseline <file> only findings NOT in this baseline count for the exit code (and are marked "new")
   --write-baseline <file>  save the current findings as a baseline
@@ -43,7 +45,7 @@ Exit codes: 0 ok, 2 secret-exposure or legacy findings present (new ones only, w
 `;
 
 function parseArgs(argv) {
-  const o = { ignore: [], testPaths: [], hosts: [], ssh: [], oidc: [], images: [], caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
+  const o = { ignore: [], testPaths: [], hosts: [], ssh: [], oidc: [], images: [], html: null, caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
@@ -53,6 +55,7 @@ function parseArgs(argv) {
     else if (a === '--md') o.md = val();
     else if (a === '--ignore') o.ignore.push(val());
     else if (a === '--sarif') o.sarif = val();
+    else if (a === '--html') o.html = val();
     else if (a === '--cbom') o.cbom = val();
     else if (a === '--baseline') o.baseline = val();
     else if (a === '--write-baseline') o.writeBaseline = val();
@@ -116,6 +119,7 @@ async function main() {
   if (o.writeBaseline) writeFileSync(o.writeBaseline, JSON.stringify(makeBaseline(result.findings), null, 2) + '\n');
   if (o.sarif) writeFileSync(o.sarif, toSarif(result));
   if (o.cbom) writeFileSync(o.cbom, toCbom(result));
+  if (o.html) writeFileSync(o.html, toHtml(result));
   if (o.md) writeFileSync(o.md, toMarkdown(result));
   process.stdout.write(o.json ? toJSON(result) : toTable(result, { color: o.color }));
   if (o.md && !o.json) process.stdout.write(`Markdown report written to ${o.md}\n`);

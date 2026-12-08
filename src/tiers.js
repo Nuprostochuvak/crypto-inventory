@@ -68,6 +68,17 @@ export const CURVE_NOTES = {
 };
 export const CHROME_P256_CA_DISTRUST = '2027-03-15';
 
+/** Where each tier's rule comes from (shown in reports, SARIF and CBOM). */
+export const TIER_SOURCES = {
+  'secret-exposure': 'CWE-798 / CWE-321: private keys and secrets must not live in source',
+  legacy: 'NIST SP 800-131A Rev. 2 (deprecated/disallowed algorithms and key sizes)',
+  'watch-ecc': 'NSA/ONCD/CISA advisory of 2026-12-02: inventory elliptic curves other than P-384/P-521, plus EdDSA',
+  'ok-for-now': 'CNSA 2.0 transition: classical but not on the 2026-12 watch list',
+  'pq-hybrid': 'FIPS 203 ML-KEM in hybrid key exchange (draft-ietf-tls-ecdhe-mlkem)',
+  'pq-other': 'FIPS 203/204/205 (ML-KEM, ML-DSA, SLH-DSA)',
+  info: 'inventory only',
+};
+
 export function curveTier(curve) {
   const c = normalizeCurve(curve);
   if (isPQ(c)) return pqTier(c);

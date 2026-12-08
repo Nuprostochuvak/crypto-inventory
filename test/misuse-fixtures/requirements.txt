@@ -1,0 +1,3 @@
+cryptography>=43
+pycrypto==2.6.1  # old
+flask

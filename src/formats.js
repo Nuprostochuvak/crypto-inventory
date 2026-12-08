@@ -4,7 +4,7 @@
 // sizes/curves, paths and public fingerprints.
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { TIERS, TIER_NOTES, worst, pqKind, normalizeCurve } from './tiers.js';
+import { TIERS, TIER_NOTES, TIER_SOURCES, worst, pqKind, normalizeCurve } from './tiers.js';
 
 const VERSION = '0.3.0';
 const HOME = 'https://github.com/Nuprostochuvak/crypto-inventory';
@@ -37,7 +37,7 @@ export function toSarif(result, { includeInfo = false } = {}) {
   const findings = result.findings.filter((f) => includeInfo || (f.tier !== 'info' && !f.tier.startsWith('pq-')));
   const rules = TIERS.map((t) => ({
     id: t, name: t.replace(/(^|-)(\w)/g, (_, a, b) => b.toUpperCase()),
-    shortDescription: { text: `crypto-inventory: ${t}` }, fullDescription: { text: TIER_NOTES[t] },
+    shortDescription: { text: `crypto-inventory: ${t}` }, fullDescription: { text: `${TIER_NOTES[t]} Source: ${TIER_SOURCES[t]}` },
     helpUri: `${HOME}#risk-tiers`, defaultConfiguration: { level: LEVEL[t] === 'none' ? 'note' : LEVEL[t] },
     properties: { tags: ['security', 'cryptography'], 'security-severity': SEC[t] },
   }));
@@ -50,7 +50,7 @@ export function toSarif(result, { includeInfo = false } = {}) {
         message: { text: `${f.kind} ${f.algorithm}${f.detail ? ` (${f.detail})` : ''}: ${f.note}` },
         locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: Math.max(1, f.line || 1) } } }],
         partialFingerprints: { 'cryptoInventory/v1': fingerprint(f) },
-        properties: { kind: f.kind, context: f.context },
+        properties: { kind: f.kind, context: f.context, ...(f.source ? { source: f.source } : {}), ...(f.triage ? { triage: f.triage } : {}) },
       })),
     }],
   }, null, 2) + '\n';

@@ -17,7 +17,7 @@ export function pathContext(file, extraTest = []) {
   if (VENDOR.test(file)) return 'vendor';
   if (TEST_DIR.test(file) || TEST_FILE.test(file) || extraTest.some((re) => re.test(file))) return 'test';
   if (EXAMPLE.test(file)) return 'example';
-  if (DOCS_DIR.test(file) || DOCS_FILE.test(file)) return 'docs';
+  if (DOCS_DIR.test(file) || (DOCS_FILE.test(file) && !/(^|\/)(requirements|constraints)[^/]*\.txt$|CMakeLists\.txt$/i.test(file))) return 'docs';
   return 'code';
 }
 
