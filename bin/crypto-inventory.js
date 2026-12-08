@@ -6,6 +6,9 @@ import { scan, exitCodeFor, summarize, DEFAULT_MAX_SIZE } from '../src/scan.js';
 import { toSarif, toCbom, makeBaseline, applyBaseline } from '../src/formats.js';
 import { toTable, toJSON, toMarkdown } from '../src/report.js';
 import { checkHost } from '../src/host.js';
+import { checkSsh } from '../src/ssh.js';
+import { checkOidc } from '../src/oidc.js';
+import { loadImage } from '../src/image.js';
 import { CONTEXTS } from '../src/context.js';
 import { severity } from '../src/tiers.js';
 
@@ -24,6 +27,10 @@ Options:
   --host <host[:port]>  check a live TLS server (repeatable): certificate chain (Chrome distrusts
                     P-256 CA keys from 2027-03-15) and hybrid post-quantum key exchange
   --ca-file <pem>   extra trust anchors for --host (private PKI)
+  --ssh <host[:port]>  check a live SSH server's key exchange (repeatable; reads KEXINIT, no login)
+  --image <tar|dir>  scan a container image (docker save tar, OCI tar, rootfs tar.gz or extracted dir):
+                    files inside plus the TLS runtimes it ships (OpenSSL, Node, Go binaries)
+  --oidc <issuer>   check an OpenID provider: advertised signing algorithms and JWKS keys (repeatable)
   --prod-only       drop findings in test, example, docs and vendor paths
   --test-path <glob>  treat matching paths as tests (repeatable)
   --ignore <glob>   skip matching paths (repeatable; node_modules, .git, dist are always skipped)
@@ -36,7 +43,7 @@ Exit codes: 0 ok, 2 secret-exposure or legacy findings present (new ones only, w
 `;
 
 function parseArgs(argv) {
-  const o = { ignore: [], testPaths: [], hosts: [], caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
+  const o = { ignore: [], testPaths: [], hosts: [], ssh: [], oidc: [], images: [], caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
@@ -52,6 +59,9 @@ function parseArgs(argv) {
     else if (a === '--prod-only') o.prodOnly = true;
     else if (a === '--host') o.hosts.push(val());
     else if (a === '--ca-file') o.caFile = val();
+    else if (a === '--ssh') o.ssh.push(val());
+    else if (a === '--oidc') o.oidc.push(val());
+    else if (a === '--image') o.images.push(val());
     else if (a === '--test-path') o.testPaths.push(val());
     else if (a === '--max-size') o.maxSize = Number(val());
     else if (a === '--no-color') o.color = false;
@@ -71,14 +81,27 @@ async function main() {
     process.stdout.write(pkg.version + '\n');
     return 0;
   }
-  if (!o.path && !o.hosts.length) { process.stderr.write(HELP); return 1; }
+  const live = o.hosts.length + o.ssh.length + o.oidc.length + o.images.length;
+  if (!o.path && !live) { process.stderr.write(HELP); return 1; }
   if (o.path && !existsSync(o.path)) { process.stderr.write(`error: ${o.path} does not exist\n`); return 1; }
   const result = o.path
     ? scan(o.path, { ignore: o.ignore, maxSize: o.maxSize, testPaths: o.testPaths, prodOnly: o.prodOnly })
-    : { root: o.hosts.join(', '), files: 0, skipped: [], errors: [], findings: [] };
-  if (o.hosts.length) {
+    : { root: [...o.hosts, ...o.ssh, ...o.oidc, ...o.images].join(', '), files: 0, skipped: [], errors: [], findings: [] };
+  if (live) {
     const ca = o.caFile ? readFileSync(o.caFile, 'utf8') : undefined;
     for (const h of o.hosts) result.findings.push(...await checkHost(h, { ca }));
+    for (const h of o.ssh) result.findings.push(...await checkSsh(h));
+    for (const h of o.oidc) result.findings.push(...await checkOidc(h));
+    for (const img of o.images) {
+      if (!existsSync(img)) { process.stderr.write(`error: image ${img} does not exist\n`); return 1; }
+      const im = await loadImage(img, { maxSize: o.maxSize });
+      try {
+        const r = scan(im.dir, { ignore: o.ignore, maxSize: o.maxSize, testPaths: o.testPaths, prodOnly: o.prodOnly });
+        for (const f of r.findings) f.file = `${im.where}:/${f.file}`;
+        result.findings.push(...r.findings, ...im.findings);
+        result.files += r.files; result.errors.push(...(r.errors || []));
+      } finally { im.cleanup(); }
+    }
     result.findings.sort((a, b) => severity(a.tier) - severity(b.tier) || a.file.localeCompare(b.file) || a.line - b.line);
     result.summary = summarize(result.findings);
     result.byContext = Object.fromEntries(CONTEXTS.map((c) => [c, result.findings.filter((f) => f.context === c).length]));

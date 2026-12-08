@@ -5,7 +5,7 @@ import { globToRegExp } from './util.js';
 
 export const CONTEXTS = ['code', 'live', 'test', 'example', 'docs', 'vendor'];
 
-const VENDOR = /(^|\/)(vendor|third_party|third-party|thirdparty|external|extern|node_modules|bower_components|site-packages|\.venv|venv)\//i;
+const VENDOR = /(^|\/)(etc\/ssl\/certs|etc\/pki|etc\/ca-certificates|usr\/share\/ca-certificates|usr\/lib\/ssl\/certs|vendor|third_party|third-party|thirdparty|external|extern|node_modules|bower_components|site-packages|\.venv|venv)\//i;
 const TEST_DIR = /(^|\/)(tests?|__tests__|testdata|test_data|testing|testutil|testutils|fixtures?|__fixtures__|spec|specs|__mocks__|mocks?|vectors|test[_-]?vectors|e2e|integration[_-]?tests?|suites?|benchmarks?|bench|conformance|interop|fuzz|corpus)\//i;
 const TEST_FILE = /(_test\.go|[._-](test|spec|tests|bench)\.[cm]?[jt]sx?|(^|\/)test_[^/]+\.py|_test\.py|_tests?\.rs|Tests?\.(java|kt|cs|swift))$/i;
 const EXAMPLE = /(^|\/)(examples?|samples?|demos?|quickstart|playground|tutorials?|starters?)\//i;
