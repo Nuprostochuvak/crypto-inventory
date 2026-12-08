@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { TIERS, TIER_NOTES, TIER_SOURCES, worst, pqKind, normalizeCurve } from './tiers.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const HOME = 'https://github.com/Nuprostochuvak/crypto-inventory';
 
 // ---- baseline ---------------------------------------------------------------

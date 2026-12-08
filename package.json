@@ -1,16 +1,20 @@
 {
   "name": "crypto-inventory",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find where cryptographic algorithms and keys live in a project or server (ECC / post-quantum exposure inventory).",
   "type": "module",
   "bin": {
-    "crypto-inventory": "bin/crypto-inventory.js"
+    "crypto-inventory": "bin/crypto-inventory.js",
+    "crypto-inventory-mcp": "bin/crypto-inventory-mcp.js"
   },
   "files": [
     "bin",
     "src",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    ".claude-plugin",
+    "skills",
+    "commands"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",

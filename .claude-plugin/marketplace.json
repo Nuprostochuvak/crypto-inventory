@@ -1,0 +1,17 @@
+{
+  "name": "tykhonov-dev-lab",
+  "owner": { "name": "Valerij Tykhonov", "url": "https://github.com/Nuprostochuvak" },
+  "metadata": { "description": "Tykhonov Dev Lab tools for Claude Code.", "version": "0.4.0" },
+  "plugins": [
+    {
+      "name": "crypto-inventory",
+      "source": "./",
+      "description": "Crypto inventory and post-quantum readiness: scan code, configs, container images and live TLS/SSH/OIDC endpoints; triage findings honestly; CBOM and SARIF.",
+      "version": "0.4.0",
+      "author": { "name": "Valerij Tykhonov", "url": "https://github.com/Nuprostochuvak" },
+      "homepage": "https://github.com/Nuprostochuvak/crypto-inventory",
+      "category": "security",
+      "tags": ["security", "cryptography", "post-quantum", "cbom", "pki", "tls"]
+    }
+  ]
+}

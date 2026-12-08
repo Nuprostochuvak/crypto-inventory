@@ -1,0 +1,15 @@
+{
+  "name": "crypto-inventory",
+  "description": "Find where cryptography lives and what breaks next: keys, certificates, TLS/SSH configs, JWT, crypto misuse, container runtimes and live endpoints. Post-quantum readiness, Chrome's P-256 CA deadline, CBOM and SARIF. Includes an MCP server and a triage skill.",
+  "version": "0.4.0",
+  "author": { "name": "Valerij Tykhonov", "url": "https://github.com/Nuprostochuvak" },
+  "homepage": "https://github.com/Nuprostochuvak/crypto-inventory",
+  "repository": "https://github.com/Nuprostochuvak/crypto-inventory",
+  "license": "MIT",
+  "mcpServers": {
+    "crypto-inventory": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/crypto-inventory-mcp.js"]
+    }
+  }
+}
