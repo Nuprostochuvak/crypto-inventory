@@ -4,6 +4,7 @@
 
 - **Chrome P-256 CA deadline (2027-03-15).** CA certificates with a P-256 key are flagged; intermediates are `legacy`.
 - **`--host`**: live TLS check of the served chain and of hybrid post-quantum key exchange support (`X25519MLKEM768` probe). `--ca-file` for private PKI. Findings get the `live` context.
+- `scripts/web-scan.mjs` + `web-scan` workflow: TLS-only measurement of Tranco top sites (P-256 CA keys, hybrid PQ).
 - **BN254 / alt_bn128 is `legacy`** after the Ethereum Foundation advisory of 2026-12-06.
 
 ## 0.2.0 (2026-12-07)

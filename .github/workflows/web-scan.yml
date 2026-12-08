@@ -1,0 +1,52 @@
+name: web-scan
+# TLS-only measurement of top sites (Tranco list): P-256 CA keys in served chains and hybrid
+# post-quantum key exchange support. Results go to the web-scan-results branch.
+on:
+  workflow_dispatch:
+    inputs:
+      top:
+        description: How many Tranco domains
+        default: '10000'
+  push:
+    branches: [main]
+    paths: ['scans/web-scan.request']
+permissions:
+  contents: write
+concurrency: web-scan
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tranco list
+        run: |
+          TOP="${{ github.event.inputs.top }}"
+          [ -z "$TOP" ] && TOP=$(grep -oE '[0-9]+' scans/web-scan.request | head -1)
+          TOP=${TOP:-10000}
+          curl -fsSL https://tranco-list.eu/top-1m-id -o tranco-id.txt || echo unknown > tranco-id.txt
+          curl -fsSL https://tranco-list.eu/top-1m.csv.zip -o tranco.zip
+          unzip -p tranco.zip | head -n "$TOP" > domains.csv
+          echo "TOP=$TOP" >> "$GITHUB_ENV"
+          echo "TRANCO_ID=$(tr -dc 'A-Za-z0-9' < tranco-id.txt)" >> "$GITHUB_ENV"
+          wc -l domains.csv
+      - name: Scan
+        run: |
+          node -p '`node ${process.version}, OpenSSL ${process.versions.openssl}`'
+          node scripts/web-scan.mjs domains.csv results.jsonl --concurrency 48 --timeout 6000
+          node scripts/web-scan-aggregate.mjs results.jsonl > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Save results to the web-scan-results branch
+        run: |
+          D="scans/$(date -u +%Y-%m-%d)-tranco-${TRANCO_ID}-top${TOP}"
+          git config user.name "crypto-inventory bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch origin web-scan-results || true
+          if git rev-parse --verify origin/web-scan-results >/dev/null 2>&1; then git worktree add out origin/web-scan-results; else git worktree add --orphan -b web-scan-results out; fi
+          mkdir -p "out/$D"
+          cp results.jsonl summary.md "out/$D/"
+          node -e 'console.log(JSON.stringify({date:new Date().toISOString(),tranco:process.env.TRANCO_ID,top:+process.env.TOP,node:process.version,openssl:process.versions.openssl,commit:process.env.GITHUB_SHA},null,2))' > "out/$D/meta.json"
+          cd out && git add -A && git commit -m "web scan $D" && git push origin HEAD:web-scan-results

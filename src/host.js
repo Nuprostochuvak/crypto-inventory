@@ -19,7 +19,7 @@ export function parseTarget(t) {
   return { host: s, port };
 }
 
-function handshake(host, port, { timeout, ca, groups }) {
+export function handshake(host, port, { timeout, ca, groups }) {
   return new Promise((resolve, reject) => {
     const sock = tls.connect({
       host, port, servername: net.isIP(host) ? undefined : host, ca,
@@ -45,7 +45,7 @@ function handshake(host, port, { timeout, ca, groups }) {
   });
 }
 
-const HYBRID = 'X25519MLKEM768';
+export const HYBRID = 'X25519MLKEM768';
 
 /** Findings for one live target. `ca` (PEM) adds trust anchors, for private PKI and tests. */
 export async function checkHost(target, { timeout = 8000, ca } = {}) {
