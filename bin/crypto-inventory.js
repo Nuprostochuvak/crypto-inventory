@@ -7,6 +7,7 @@ import { toSarif, toCbom, makeBaseline, applyBaseline } from '../src/formats.js'
 import { toTable, toJSON, toMarkdown } from '../src/report.js';
 import { checkHost } from '../src/host.js';
 import { toHtml } from '../src/html.js';
+import { triage, suggestFixes, DEFAULT_MODEL } from '../src/llm.js';
 import { checkSsh } from '../src/ssh.js';
 import { checkOidc } from '../src/oidc.js';
 import { loadImage } from '../src/image.js';
@@ -33,6 +34,14 @@ Options:
   --image <tar|dir>  scan a container image (docker save tar, OCI tar, rootfs tar.gz or extracted dir):
                     files inside plus the TLS runtimes it ships (OpenSSL, Node, Go binaries)
   --oidc <issuer>   check an OpenID provider: advertised signing algorithms and JWKS keys (repeatable)
+  --triage          ask an LLM to triage secret-exposure/legacy findings in production code
+                    (fixed questions + self-check; code is redacted before sending; needs ANTHROPIC_API_KEY).
+                    Findings it marks false-positive no longer fail the build.
+  --triage-all      triage every tier, not only secret-exposure/legacy
+  --triage-limit <n> at most n findings (default 50)
+  --model <id>      model for --triage/--fix-out (default ${DEFAULT_MODEL})
+  --fix-out <file>  write validated fixes as a unified diff (rule-based, plus LLM-proposed with
+                    ANTHROPIC_API_KEY); each fix is re-scanned and kept only if the finding is gone
   --prod-only       drop findings in test, example, docs and vendor paths
   --test-path <glob>  treat matching paths as tests (repeatable)
   --ignore <glob>   skip matching paths (repeatable; node_modules, .git, dist are always skipped)
@@ -45,7 +54,7 @@ Exit codes: 0 ok, 2 secret-exposure or legacy findings present (new ones only, w
 `;
 
 function parseArgs(argv) {
-  const o = { ignore: [], testPaths: [], hosts: [], ssh: [], oidc: [], images: [], html: null, caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
+  const o = { ignore: [], testPaths: [], hosts: [], ssh: [], oidc: [], images: [], html: null, triage: false, triageAll: false, triageLimit: 50, model: undefined, fixOut: null, caFile: null, json: false, md: null, sarif: null, cbom: null, baseline: null, writeBaseline: null, prodOnly: false, color: process.stdout.isTTY && !process.env.NO_COLOR, path: null, maxSize: DEFAULT_MAX_SIZE };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
@@ -56,6 +65,11 @@ function parseArgs(argv) {
     else if (a === '--ignore') o.ignore.push(val());
     else if (a === '--sarif') o.sarif = val();
     else if (a === '--html') o.html = val();
+    else if (a === '--triage') o.triage = true;
+    else if (a === '--triage-all') { o.triage = true; o.triageAll = true; }
+    else if (a === '--triage-limit') o.triageLimit = Number(val());
+    else if (a === '--model') o.model = val();
+    else if (a === '--fix-out') o.fixOut = val();
     else if (a === '--cbom') o.cbom = val();
     else if (a === '--baseline') o.baseline = val();
     else if (a === '--write-baseline') o.writeBaseline = val();
@@ -109,11 +123,23 @@ async function main() {
     result.summary = summarize(result.findings);
     result.byContext = Object.fromEntries(CONTEXTS.map((c) => [c, result.findings.filter((f) => f.context === c).length]));
   }
-  let gate = result.summary;
+  if (o.triage) {
+    if (!o.path) { process.stderr.write('error: --triage needs a path to read code from\n'); return 1; }
+    if (!process.env.ANTHROPIC_API_KEY) { process.stderr.write('error: --triage needs ANTHROPIC_API_KEY\n'); return 1; }
+    const n = await triage(o.path, result.findings, { limit: o.triageLimit, all: o.triageAll, model: o.model });
+    process.stderr.write(`triaged ${n} findings\n`);
+  }
+  if (o.fixOut) {
+    if (!o.path) { process.stderr.write('error: --fix-out needs a path\n'); return 1; }
+    const patches = await suggestFixes(o.path, result.findings, { useModel: !!process.env.ANTHROPIC_API_KEY, model: o.model });
+    writeFileSync(o.fixOut, patches.map((p) => `# ${p.finding} at ${p.file}:${p.line} (${p.by}): ${p.explanation || ''}${p.breaking ? `\n# may break: ${p.breaking}` : ''}\n${p.diff}`).join('\n'));
+    process.stderr.write(`${patches.length} validated fixes written to ${o.fixOut}\n`);
+  }
+  let gate = o.triage ? summarize(result.findings.filter((f) => !f.triage || f.triage.verdict !== 'false-positive')) : result.summary;
   if (o.baseline) {
     if (!existsSync(o.baseline)) { process.stderr.write(`error: baseline ${o.baseline} does not exist\n`); return 1; }
     const fresh = applyBaseline(result.findings, JSON.parse(readFileSync(o.baseline, 'utf8')));
-    gate = summarize(fresh);
+    gate = summarize(o.triage ? fresh.filter((f) => !f.triage || f.triage.verdict !== 'false-positive') : fresh);
     result.newSummary = gate;
   }
   if (o.writeBaseline) writeFileSync(o.writeBaseline, JSON.stringify(makeBaseline(result.findings), null, 2) + '\n');

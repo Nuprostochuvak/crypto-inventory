@@ -8,7 +8,7 @@ const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n
 export function toTable(result, { color = false } = {}) {
   const C = { 'secret-exposure': 31, legacy: 31, 'watch-ecc': 33, 'ok-for-now': 32, 'pq-hybrid': 36, 'pq-other': 36, info: 90 };
   const paint = (t, s) => (color ? `\x1b[${C[t]}m${s}\x1b[0m` : s);
-  const rows = result.findings.map((f) => [f.tier + (f.new ? '*' : ''), f.kind, f.algorithm, clip(f.detail, 28), clip(loc(f), 48), f.context || '', clip(f.note, 60)]);
+  const rows = result.findings.map((f) => [f.tier + (f.new ? '*' : ''), f.kind, f.algorithm, clip(f.detail, 28), clip(loc(f), 48), f.context || '', clip((f.triage ? `[${f.triage.verdict}] ` : '') + f.note, 60)]);
   const head = ['TIER', 'KIND', 'ALGORITHM', 'DETAIL', 'LOCATION', 'CTX', 'NOTE'];
   const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const fmt = (r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd();
