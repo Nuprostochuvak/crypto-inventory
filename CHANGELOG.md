@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 (2026-12-08)
+
+- **`--ssh`**: live SSH check from the server KEXINIT (no login): hybrid PQ kex (`mlkem768x25519-sha256`, `sntrup761x25519`), SHA-1/DSA leftovers.
+- **`--oidc`**: OpenID provider signing algorithms (`none` flagged) and JWKS key types; a symmetric key in a public JWKS is `secret-exposure`.
+- **`--image`**: `docker save` / OCI tars, rootfs tar.gz or directories, streamed with layer whiteouts. Detects the system OpenSSL, Node's embedded OpenSSL and Go build info (`DefaultGODEBUG tlsmlkem=0`) to tell whether hybrid PQ is on by default. Files inside are scanned too.
+- **Misuse rules** for JS/TS, Python, Go and Java: TLS verification disabled, ECB, static IV, weak PBKDF2, fast password hashes, insecure randomness, `jwt.verify` without algorithms, unverified JWTs, hard-coded JWT secrets. Measured on 100 repositories: [docs/eval-2026-12.md](docs/eval-2026-12.md).
+- **Inline suppressions with a reason** (`crypto-inventory: ignore[rule] reason`); other tools' suppressions (`nosec`, `noqa`, `NOSONAR`...) are honoured as reviewed.
+- **Dependency manifests** as evidence, capped at `info` (PQ libraries: `pq-other`).
+- **`--html`**: self-contained report with a readiness score from production findings.
+- **`--triage`**: optional LLM triage (fixed questions + self-check, redacted code; `ANTHROPIC_API_KEY`). False positives stop failing the build.
+- **`--fix-out`**: validated fixes as a git-applyable diff (rule-based and LLM-proposed; each re-scanned).
+- **MCP server** (`crypto-inventory-mcp`) and a **Claude Code plugin**: skill with a triage gate, `/crypto-scan` command.
+- Every tier and rule carries a source.
+
 ## 0.3.0 (2026-12-08)
 
 - **Chrome P-256 CA deadline (2027-03-15).** CA certificates with a P-256 key are flagged; intermediates are `legacy`.

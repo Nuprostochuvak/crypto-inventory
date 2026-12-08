@@ -51,3 +51,41 @@ test('requirements.txt is not docs', async () => {
   const { pathContext } = await import('../src/context.js');
   assert.equal(pathContext('requirements.txt'), 'code'); assert.equal(pathContext('docs/notes.txt'), 'docs'); assert.equal(pathContext('NOTES.txt'), 'docs');
 });
+
+test('severity tuning from the labeled sample (docs/eval-2026-12.md)', async () => {
+  const { detectMisuse } = await import('../src/detectors/misuse.js');
+  const one = (file, src) => detectMisuse(file, src).map((f) => `${f.algorithm}:${f.tier}`);
+  assert.deepEqual(one('a.js', 'const p = jwt.verify(token, this.jwtSecret, { audience: "x" });'), ['jwt-verify-no-algorithms:info']);
+  assert.deepEqual(one('a.js', 'const p = jwt.verify(token, publicKey);'), ['jwt-verify-no-algorithms:legacy']);
+  assert.deepEqual(one('a.js', 'jwt.verify(token, `${process.env.JWT_SECRET}`, {})').filter((x) => x.startsWith('jwt-hardcoded')), []);
+  assert.deepEqual(one('a.js', 'var des = crypto.createCipheriv("DES-ECB", desKey, "");').filter((x) => x.startsWith('static-iv')), []);
+  assert.deepEqual(one('a.js', 'createElement(c, { key: Math.random() })'), []);
+  assert.deepEqual(one('a.py', 'def f():\n    """\n    >>> jwt.encode({"a": "b"}, "secret", algorithm="HS256")\n    """\n'), []);
+  assert.deepEqual(one('a.py', 'cipher = Cipher(algorithms.AES(k), modes.ECB())  # nosec B305'), ['ecb-mode:info']);
+  assert.deepEqual(one('a.go', 'conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{\n\tInsecureSkipVerify: true,\n})'), []);
+  assert.deepEqual(one('a.go', 'k := pbkdf2.Key([]byte(token), salt, 10000, 32, sha256.New)'), ['weak-pbkdf2:info']);
+  assert.deepEqual(one('a.go', 'k := pbkdf2.Key([]byte(password), salt, 10000, 32, sha256.New)'), ['weak-pbkdf2:legacy']);
+  assert.deepEqual(one('a.go', '_, _, err := jwt.NewParser().ParseUnverified(tok, claims)'), ['jwt-signature-not-verified:info']);
+});
+
+test('tuning round 2: replaced verification, non-TLS options, opt-in flags', async () => {
+  const { detectMisuse } = await import('../src/detectors/misuse.js');
+  const { pathContext } = await import('../src/context.js');
+  const one = (file, src) => detectMisuse(file, src).map((f) => `${f.algorithm}:${f.tier}`);
+  assert.deepEqual(one('a.go', 'cfg := &tls.Config{\n\tInsecureSkipVerify: true,\n\tVerifyConnection: func(cs tls.ConnectionState) error { return nil },\n}'), []);
+  assert.deepEqual(one('a.ts', 'router.use(authenticationMiddleware({ rejectUnauthorized: false }));'), []);
+  assert.deepEqual(one('a.ts', 'if (cfg.skipVerify) {\n  agent = new https.Agent({ rejectUnauthorized: false });\n}'), ['tls-verify-disabled:info']);
+  assert.deepEqual(one('a.ts', 'const imap = new Imap({ tls: true, tlsOptions: { rejectUnauthorized: false } });'), ['tls-verify-disabled:legacy']);
+  assert.deepEqual(one('a.ts', 'const h = createHash("sha1").update(password).digest("hex"); // NOSONAR S4790'), ['fast-hash-password:info']);
+  for (const p of ['.github/test.py', 'certbot-ci/src/x.py', 'pkg/certbot_integration_tests/u.py', 'helper/testhelpers/f.go']) assert.equal(pathContext(p), 'test', p);
+});
+
+test('post-evaluation fixes (applied after the held-out sample)', async () => {
+  const { detectMisuse } = await import('../src/detectors/misuse.js');
+  const one = (file, src) => detectMisuse(file, src).map((f) => `${f.algorithm}:${f.tier}`);
+  assert.deepEqual(one('a.py', 'from ssl import CERT_NONE, CERT_REQUIRED'), []);
+  assert.deepEqual(one('a.py', 'names = {\n    ssl.CERT_NONE: "none",\n}'), []);
+  assert.deepEqual(one('a.ts', 'https.createServer({ requestCert: true, rejectUnauthorized: false, key, cert })'), []);
+  assert.deepEqual(one('a.ts', 'if (n.ignoreTlsError) {\n  cfg.httpsAgent = new https.Agent({ rejectUnauthorized: false });\n}'), ['tls-verify-disabled:info']);
+  assert.deepEqual(one('a.py', 'ctx.check_hostname = False\nctx.verify_mode = ssl.CERT_NONE'), ['tls-verify-disabled:legacy']);
+});

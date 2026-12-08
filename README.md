@@ -39,6 +39,32 @@ All tier logic lives in [`src/tiers.js`](src/tiers.js).
 
 Every finding also has a **path context**: `code`, `test`, `example`, `docs` or `vendor` (third-party code such as `vendor/`, `third_party/`). A key under `testdata/` is not a leak, and an algorithm in `vendor/` is not your choice. `--prod-only` keeps only `code`.
 
+## Beyond the repository (0.4.0)
+
+| Option | What it looks at |
+|---|---|
+| `--host example.com` | TLS chain served (P-256 CA keys, Chrome 2027-03-15) and hybrid X25519MLKEM768 support |
+| `--ssh host` | SSH key exchange and host key algorithms from the server KEXINIT, no login |
+| `--oidc issuer` | token signing algorithms advertised by an OpenID provider and its JWKS keys |
+| `--image app.tar` | a container image: files inside, plus the TLS runtimes it ships (system OpenSSL, Node's embedded OpenSSL, Go build info). Tells you whether hybrid PQ is on by default, which no source scan can see |
+
+## Crypto misuse, triage and fixes
+
+- **Misuse rules** (JS/TS, Python, Go, Java): disabled TLS verification, ECB, static IVs, weak PBKDF2, fast password hashes, `Math.random` for secrets, `jwt.verify` without algorithms, unverified JWTs, hard-coded JWT secrets. They are tuned for precision and their accuracy is published: [docs/eval-2026-12.md](docs/eval-2026-12.md).
+- **Suppress with a reason**: `// crypto-inventory: ignore[tls-verify-disabled] internal test harness only`. Suppressed findings are counted, never silently dropped. `nosec`, `noqa`, `NOSONAR` and similar count as already reviewed.
+- **`--triage`** (optional, `ANTHROPIC_API_KEY`): an LLM reviews each `secret-exposure`/`legacy` finding in production code with five fixed questions and a self-check pass. Code is redacted before it is sent (key material, long base64/hex, literals on secret-bearing lines). Findings it calls false positives stop failing the build but stay visible.
+- **`--fix-out fixes.patch`**: rule-based fixes (for example, adding `X25519MLKEM768` to a Go `CurvePreferences` list) and LLM-proposed ones. Each is re-scanned and kept only if the finding disappears and nothing new appears. Apply with `git apply`.
+- **`--html report.html`**: a self-contained report with a readiness score (0–100) computed from production findings only.
+
+## Use it from Claude Code or any MCP client
+
+```text
+/plugin marketplace add Nuprostochuvak/crypto-inventory
+/plugin install crypto-inventory@tykhonov-dev-lab
+```
+
+That gives you the `crypto-inventory` skill (workflow plus a five-question triage gate), the `/crypto-scan` command and an MCP server with `scan_path`, `scan_image`, `check_tls_host`, `check_ssh_host`, `check_oidc`, `write_cbom` and `explain`. For other MCP clients: `{ "command": "node", "args": ["<clone>/bin/crypto-inventory-mcp.js"] }`.
+
 ## Chrome's P-256 deadline and live servers
 
 Chrome intends to stop trusting certificate authority keys on ECDSA P-256 from **March 15, 2027**. Any CA key in the chain counts, so an RSA site certificate issued by a P-256 intermediate breaks too.
